@@ -17,9 +17,31 @@ internal sealed class QuestHost : IDisposable {
 
 	public QuestHost(Activity activity) {
 		var assets = activity.Assets!;
-		_app = quest_create(JNIEnv.Handle, activity.Handle, assets.Handle);
-		GC.KeepAlive(assets);
-		if (_app == 0) throw new InvalidOperationException("OpenXR initialization failed. See OpenTaikoVR log.");
+		var environment = JNIEnv.Handle;
+		var activityHandle = activity.Handle;
+		var assetsHandle = assets.Handle;
+		try {
+			_app = quest_create(environment, activityHandle, assetsHandle);
+		} catch (DllNotFoundException ex) {
+			throw new DllNotFoundException(
+				"Could not load libtaikoxr.so or one of its dependencies. " +
+				"Rebuild the Quest native libraries and verify the ARM64 APK contains " +
+				$"libtaikoxr.so and libopenxr_loader.so.\n{ex.Message}", ex);
+		} catch (BadImageFormatException ex) {
+			throw new BadImageFormatException(
+				"The Quest native bridge or one of its dependencies has an invalid binary format. " +
+				$"Rebuild and package the arm64-v8a libraries for android-arm64.\n{ex.Message}", ex);
+		} catch (EntryPointNotFoundException ex) {
+			throw new EntryPointNotFoundException(
+				"The Quest native bridge could not resolve quest_create. " +
+				$"Rebuild libtaikoxr.so from the same revision as the managed host and reinstall the APK.\n{ex.Message}", ex);
+		} finally {
+			GC.KeepAlive(assets);
+		}
+		if (_app == 0) throw new InvalidOperationException(
+			"OpenXR initialization failed: quest_create returned a null handle. " +
+			"Check the OpenTaikoVR log in Android logcat for the native error. " +
+			"Verify the Quest host APK is running on a headset with an available OpenXR runtime.");
 	}
 
 	public bool Present(int texture, float aspect, CInputKeyboard_Android keyboard) {

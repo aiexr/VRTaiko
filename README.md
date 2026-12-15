@@ -1,83 +1,185 @@
+# OpenTaiko VR for Meta Quest
+
+**Start with OpenTaiko VR Practice.** Turn your Quest controllers into virtual drumsticks, practice head and rim hits, and play along with a metronome.
+
+Once installed, the standalone practice app runs directly on your headset. You do not need a PC connection, songs or additional game data to play.
+
+The full OpenTaiko rhythm game is a separate, experimental build. This guide covers local installation; no public APK listing or on-headset verification is confirmed.
+
+## 1. Get the practice APK
+
+If you already have a trusted, locally built `OpenTaiko-Practice.apk`, skip to installation.
+
+Otherwise, build it on your computer:
+
+1. Follow the [Quest build guide](Quest/README.md) to set up the required Android SDK, NDK, JDK and build tools.
+2. Open a terminal in the root of this repository.
+3. Run:
+
+   ```sh
+   ./Quest/build-apk.sh
+   ```
+
+The script builds and signs the standalone practice APK. Find it here:
+
+```text
+Quest/build/OpenTaiko-Practice.apk
+```
+
+You do not need to build the experimental Android game host.
+
+## 2. Install with SideQuest
+
+You will need:
+
+- A Meta Quest headset with Developer Mode enabled.
+- A computer with the SideQuest desktop application installed.
+- A USB cable that supports data transfer.
+
+To install the local APK:
+
+1. Connect your Quest to the computer using the USB cable.
+2. Put on the headset and approve USB debugging for your trusted computer if prompted.
+3. Open SideQuest and wait for it to show that your headset is connected.
+4. Choose **Install APK file from folder on computer** in SideQuest.
+5. Select `Quest/build/OpenTaiko-Practice.apk`.
+6. Wait for SideQuest to report a successful installation, then disconnect the USB cable.
+
+## 3. Launch and recenter
+
+1. Put on your headset and pick up both controllers. Leave enough clear space to move your arms safely.
+2. Open the Quest **App Library** and select **Unknown Sources**.
+3. Launch **OpenTaiko VR Practice**.
+4. Face forward at a comfortable playing height and press **Y** on the left controller to position the cabinet relative to your headset.
+
+Press **Y** again whenever you change position or need to bring the drum back in front of you.
+
+## 4. Play your first hits
+
+Each virtual drumstick extends **34 cm** from its controller. Aim with the virtual stick tip rather than the controller itself.
+
+| Hit | Where to strike |
+| --- | --- |
+| **Don — head** | The cream-colored drumhead |
+| **Ka — rim** | The cyan outer rim |
+
+Use either hand for either hit. After each strike, **lift the stick tip at least 2.5 cm above the surface** before striking again.
+
+The cabinet displays separate head and rim hit counts. Each contact is designed to produce a sound, a flash and a short vibration in the striking controller.
+
+### Practice controls
+
+| Input | Action |
+| --- | --- |
+| Left or right stick on the head | Don |
+| Left or right stick on the rim | Ka |
+| Left thumbstick | Adjust tempo in 5 BPM steps |
+| A | Toggle the metronome |
+| B | Stop and clear hit counts |
+| Y | Recenter the cabinet |
+
+### Try a simple rhythm
+
+Press **A** to start the metronome. Choose a comfortable tempo with the left thumbstick, then play one hit per beat:
+
+**Don · Don · Ka · Ka**
+
+Alternate hands, lift each stick between hits and repeat. Press **B** to stop and clear your counts.
+
+## Experimental: full OpenTaiko game
+
+The standalone practice APK is a drum instrument, not the full rhythm game. The separate Android host is the experimental route to playing OpenTaiko on the virtual arcade cabinet.
+
+| Build | Android package | Purpose |
+| --- | --- | --- |
+| OpenTaiko VR Practice | `dev.opentaiko.quest.practice` | Standalone drum practice and metronome |
+| Experimental Android host | `dev.opentaiko.quest` | Full OpenTaiko game integration |
+
+The experimental host requires a separate build with .NET 10 Android, BASS, FFmpeg, authorized upstream game data and skin assets. Supply your own authorized charts and audio.
+
+See the [experimental game host instructions](Quest/README.md#experimental-game-host) for build commands, dependencies, game data locations and controller mappings.
+
+The managed build and headset behavior still need verification. Tracking, simultaneous strikes, menu readability, audio timing, recentering and suspend/resume require on-device checks. Native Android text-entry dialogs do not yet have a VR equivalent.
+
+## VR assets and attribution
+
+The original VR room uses Charlotte Baglioni’s [Tatami Mat](https://polyhaven.com/a/tatami_mat) from Poly Haven under [CC0](https://polyhaven.com/license).
+
+OpenXR setup, rendering helpers, glyph generation and packaging are adapted from the sibling USC VR Quest project under its [MIT license](Quest/USC-LICENSE.md). See [Quest sources](Quest/README.md#sources) for asset details and provenance.
+
+---
+
+## Upstream OpenTaiko
+
 <p align="center">
-  <img src="https://user-images.githubusercontent.com/58159635/140600257-f712fc48-d09a-4a5e-a78d-e7c65ca19b80.png">
+  <img src="https://user-images.githubusercontent.com/58159635/140600257-f712fc48-d09a-4a5e-a78d-e7c65ca19b80.png" alt="OpenTaiko">
 </p>
 
-日本語 : https://github.com/0auBSQ/OpenTaiko/blob/main/README-JA.md
+OpenTaiko, formerly TJAPlayer3-Develop-BSQ, is a spiritual successor to TJAPlayer3.
 
-中文：https://github.com/0auBSQ/OpenTaiko/blob/main/README-ZH.md
+The following information concerns the upstream OpenTaiko project. Its desktop releases and content distribution are separate from the local Quest practice APK.
 
-# OpenTaiko
+- [日本語](https://github.com/0auBSQ/OpenTaiko/blob/main/README-JA.md)
+- [中文](https://github.com/0auBSQ/OpenTaiko/blob/main/README-ZH.md)
+- [Discord](https://discord.gg/aA8scTvZ6B)
+- [Japanese Discord](https://discord.gg/CJ4nTkpy7t)
+- [Changelogs](https://github.com/0auBSQ/OpenTaiko/blob/main/CHANGELOG.md)
 
-Old TJAPlayer3-Develop-BSQ, a spiritual successor to TJAPlayer3.
+### Cautions before using OpenTaiko
 
-- Discord : https://discord.gg/aA8scTvZ6B
-- Japanese Discord : https://discord.gg/CJ4nTkpy7t
+- You use this software at **your own responsibility**. The creator accepts no responsibility for problems resulting from its use.
+- Please research existing information before asking questions.
+- The desktop game requires a PC capable of maintaining a stable 60 FPS.
+- From version 0.6.0 onward, download and manage upstream OpenTaiko releases through the [OpenTaiko Hub](https://github.com/OpenTaiko/OpenTaiko-Hub).
 
-- Changelogs: https://github.com/0auBSQ/OpenTaiko/blob/main/CHANGELOG.md
+### Songs, skins and other assets
 
-## Cautions before using （IMPORTANT）
+Upstream songs, skins and other assets are maintained separately. Only the minimum content is provided for development. Additional content is available through OpenTaiko Hub or these repositories:
 
-- It is **YOUR RESPONSIBILITY** to use this software. The creator will not take responsibilities for any problems you got from using this software.
+- [OpenTaiko Soundtrack](https://github.com/OpenTaiko/OpenTaiko-Soundtrack)
+- [OpenTaiko Skins (OWM, Simple Style)](https://github.com/OpenTaiko/OpenTaiko-Skins)
 
-- Please research before asking people.
-
-- If your PC can not maintain 60fps stably, it will not work well with the software.
-
-- From 0.6.0 onwards, please download and manage OpenTaiko releases through the OpenTaiko Hub: https://github.com/OpenTaiko/OpenTaiko-Hub
-
-## Additional notes 
-
-Songs, Skins and different assets are now on different repositories and only the minimum is provided for developement purposes, you can get the content either on the OpenTaiko Hub or on the following repositories:
-
-- OpenTaiko Soundtrack: https://github.com/OpenTaiko/OpenTaiko-Soundtrack
-- OpenTaiko Skins (OWM, Simple Style): https://github.com/OpenTaiko/OpenTaiko-Skins
+These assets are not required for standalone Quest drum practice.
 
 ### Using this software on streams and videos
 
-If there is an tag feature on the website you are using, tagging it as "OpenTaiko" will avoid confusion, and might raise video as similar content, so it is highly recommended.
+Where supported, tag streams and videos with **OpenTaiko** to avoid confusion and help viewers discover related content.
 
-The author of this software does not support breaking copyright laws, so please follow as per your country's copyright laws.
-Additionally, the OpenTaiko team is strongly against the secondary distribution of skins trying to reproduce specific commercial video games.
+The author does not support copyright infringement. Follow the copyright laws of your country. The OpenTaiko team strongly opposes redistribution of skins intended to reproduce specific commercial video games.
 
-### Editing source code/Secondary distribution
+### Editing source code and redistribution
 
-OpenTaiko is open source code with MIT license.
-Under the MIT license, you are allowed to make edits, or secondary distribute, however this is all **YOUR RESPONSIBILITY**.
-Also, under the used library's licenses, **PLEASE** include the "License" folder when editing or redistributing it.
-Please follow the creators' licenses and rules for other skins or song packages.
-OpenTaiko license does not apply in this case.
+OpenTaiko source code is open source under the **MIT license**. You may modify and redistribute it under the terms of that license, at your own responsibility.
 
-### Goals/Non-goals
+**Please include the `License` folder when editing or redistributing the software**, as required by the licenses of the libraries used.
 
-**GOALS**
+Skins, songs and other content are subject to their creators' separate licenses and rules. The OpenTaiko source code license does not grant rights to those assets.
+
+### Upstream goals and non-goals
+
+**Goals**
 
 - Multiple fun ways to play Taiko.
+- More customization and skinning options so everyone can play Taiko in their own style.
+- Optimizations, bug fixes and quality-of-life improvements.
 
-- More customization for better skinning potential, and make "Everyone could play Taiko easily at their own style" true.
+**Non-goals**
 
-- Optimizations, bug fixes, and QOL features.
+- Accurately copying other games or commercial licenses.
 
-**NON-GOALS**
+### Rules for posting issues and pull requests
 
-- Copying other games/commercial licenses accurately.
+Contributions to OpenTaiko are appreciated.
 
-## Rules for posting Issues/Pull requests
-
-Thank you for posting to Issue/Pull Request. It is very much appreciated.
-
-- **PLEASE** follow Japan and France copyright laws in the post.
-
-- **IMPORTANT**: Once you post an issue, please write the release version and recreation steps. If it is a crash, please attach the TJAPlayer3.log file.
-
-- If you want CLang translations, please contact the software author on Discord beforehand.
+- Follow Japanese and French copyright laws when posting.
+- Include the release version and reproduction steps in issue reports. For crashes, attach `TJAPlayer3.log`.
+- Contact the software author on Discord before working on CLang translations.
 
 ### Feature requests
 
-If you want a feature to be added please contact us on Discord beforehand.
+Contact the upstream team on Discord before requesting a feature. Suitable requests may be added.
 
-If the feature request is good it might be added.
-
-- **IMPORTANT**: Feature requests such as "Please recreate UI/UX as per following (Insert any commercial game name here)" will be denied and left without answer.
+**Requests to recreate the UI or UX of a specific commercial game will be denied and left unanswered.**
 
 ## Credits
 
