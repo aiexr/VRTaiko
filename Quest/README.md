@@ -93,6 +93,55 @@ to a separate location before changing the installation. Verify the backup.
 Do not clear app data, uninstall or delete the app's files to troubleshoot a
 stall. If storage is inaccessible, restore access before attempting a backup.
 
+## Proposed controller pitch calibration (not implemented)
+
+This proposal applies to practice and the experimental host. Neither build
+should be assumed to offer these settings yet.
+
+### Settings and behavior
+
+- Provide a **Stick pitch** setting with a live preview of both sticks and
+  the signed angle in degrees. Use one offset for both hands, initially **0°**
+  (the existing orientation). Adjust in **1° steps** from **−30° to +30°**,
+  stopping at either limit. Positive pitch raises the tip with a level grip.
+- Provide **Reset** to preview 0°, **Apply** to save the selected angle locally
+  for that app and **Cancel** to restore the previous angle. Restore the saved
+  value on startup; use 0° if the setting is missing or invalid.
+- Rotate each stick about its controller-local pitch axis at the grip. Use the
+  same adjusted pose and **34 cm** tip position for drawing and hit detection.
+  Do not change tracked grip positions, cabinet placement or drum geometry.
+- Suppress strikes and gameplay input during calibration. On exit, discard
+  previous tip motion and require each tip to lift at least **2.5 cm** above
+  the surface before it can strike. Preserve the existing controls outside
+  calibration. **Y** recenters the cabinet without changing the saved pitch.
+
+### Acceptance checklist
+
+Run these checks in each build once calibration is implemented:
+
+- [ ] At 0°, both sticks match their original orientation. Check −30°, +30°
+  and intermediate angles. Each adjustment changes pitch by 1° without wrapping
+  at the limits. Both hands tilt in the same direction.
+- [ ] With each hand at neutral and both limits, confirm the visible tip aligns
+  with contact on the cream head (Don) and cyan rim (Ka). Verify the correct
+  practice counter or host input and no hit when the tip misses the drum.
+- [ ] Hold a tip against the drum. Confirm no repeat hit until it rises at least
+  2.5 cm and strikes again. Check that each hand rearms independently.
+- [ ] Move the preview through the drum, reset, apply and cancel in separate
+  trials. Confirm no unintended hits, feedback or gameplay actions during
+  adjustment or on exit, including when a tip starts below the surface.
+- [ ] Apply a nonzero angle, recenter with Y and restart the app. Verify the
+  angle and tip alignment persist. Cancel a different preview and confirm the
+  saved angle remains. Reset, apply and restart to verify 0° persists.
+
+### Native evidence needed before implementation
+
+Trace the tracked grip poses, local axes and rotation order for both hands;
+identify where rendering, collision and rearming consume tip positions in
+both builds. Confirm available input bindings and how calibration can isolate
+menu actions from gameplay. Identify app-local storage and lifecycle hooks for
+loading and saving the angle without modifying songs or game data.
+
 ## Host checks
 
 ```sh
