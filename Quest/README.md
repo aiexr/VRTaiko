@@ -26,25 +26,65 @@ and a short pulse in the striking controller.
 
 ## Experimental game host
 
-The practice APK is a separate instrument. To run OpenTaiko itself, build the
-native libraries as above and prepare the [Android host](../OpenTaiko.Android/README.md)
-including .NET 10 Android, BASS, FFmpeg, and the upstream game data and skin
-under `OpenTaiko/` (System, Global, .init, Lang and Databases). Then run
+**The full game requires a separate Android host.** OpenTaiko VR Practice
+is a standalone instrument and does not launch the full game. The managed
+host build and successful startup on Quest remain unverified.
 
-```sh
-dotnet build OpenTaiko.Android/OpenTaiko.Android.csproj -c Debug -r android-arm64 \
-  -p:Quest=true -p:UseVendoredFFmpeg=true
-```
+1. **Prepare authorized dependencies and game data.** Follow the
+   [Android host guide](../OpenTaiko.Android/README.md) to prepare .NET 10
+   Android and authorized arm64 BASS and FFmpeg libraries. Supply authorized
+   upstream game data and skin assets under `OpenTaiko/` (`System`, `Global`,
+   `.init`, `Lang` and `Databases`).
 
-This opt-in build uses package `dev.opentaiko.quest`. It shares the existing
-game framebuffer with a second GLES context, fits the texture to the cabinet
-and queues HID pulses for the next game update. It skips the phone soundtrack
-prompt. Place your own charts and audio in
-`Android/data/dev.opentaiko.quest/files/Songs`. The normal phone build is unchanged.
+2. **Build the native libraries.** Set up the toolchain described under
+   [Standalone drum practice](#standalone-drum-practice) and run
+   `./Quest/build-apk.sh` from the repository root. The resulting
+   `Quest/build/OpenTaiko-Practice.apk` is not the full-game APK.
 
-The managed build and headset behavior still need verification. Check tracking,
-recenter, simultaneous strikes, readability, audio timing and suspend/resume
-on device. Native Android text-entry dialogs have no VR equivalent yet.
+3. **Build the Quest Android host.** From the repository root, run:
+
+   ```sh
+   dotnet build OpenTaiko.Android/OpenTaiko.Android.csproj -c Debug -r android-arm64 \
+     -p:Quest=true -p:UseVendoredFFmpeg=true
+   ```
+
+   This opt-in build targets `dev.opentaiko.quest`. The normal phone build
+   is unchanged. The exact host APK filename and output path are unconfirmed;
+   identify the installable APK from the Android build output by its package.
+
+4. **Install the host with SideQuest.** Before upgrading an existing host,
+   follow the [song backup guidance](#troubleshooting-full-game-startup).
+   Follow the [SideQuest installation steps](../README.md#2-install-with-sidequest),
+   selecting the host APK from step 3 instead of the practice APK. Confirm
+   installation succeeds.
+
+5. **Launch the full game.** Open **App Library → Unknown Sources** and
+   select the installed host corresponding to `dev.opentaiko.quest`, not
+   **OpenTaiko VR Practice**. The host's exact launcher label is unconfirmed.
+   It is intended to start OpenTaiko on the cabinet without the phone
+   soundtrack prompt. On a fresh installation, allow startup to finish
+   extracting game data and creating the `Songs` directory before transferring
+   charts. Follow [Verify full-game startup and resume](#verify-full-game-startup-and-resume)
+   to check for a visible, responsive game menu.
+
+6. **Transfer and play a test song.** Close the host and reconnect the Quest
+   to your computer for file transfer if needed. Copy an authorized chart and
+   its matching audio into the host-created directory
+   `Android/data/dev.opentaiko.quest/files/Songs`. If the directory is missing,
+   check startup and extraction before continuing. Reopen the host and follow
+   [Verify the first playable song](#verify-the-first-playable-song) to check
+   chart selection, loading, tracked-stick judgments, audio, haptics and return
+   to the menu. Also check tracking, recentering, simultaneous strikes and
+   readability on the headset.
+
+If startup fails, begin with [Troubleshooting full-game startup](#troubleshooting-full-game-startup).
+For interrupted extraction or updates, see [Verify asset extraction and upgrade recovery](#verify-asset-extraction-and-upgrade-recovery).
+
+The host shares the existing game framebuffer with a second GLES context,
+fits the texture to the cabinet and queues HID pulses for the next game
+update. Native Android text-entry dialogs have no VR equivalent yet.
+[Controller pitch calibration](#proposed-controller-pitch-calibration-not-implemented)
+is a proposal, not an available setting or a startup prerequisite.
 
 ### Verify full-game startup and resume
 
@@ -70,10 +110,10 @@ exact error messages from the headset or Android diagnostics.
 
 ### Verify the first playable song
 
-These are headset acceptance criteria, not verified gameplay results. Before
-launch, place an authorized local chart and its matching audio in the host's
-`Songs` directory documented above. Choose a familiar chart with clearly
-separated head and rim notes. Start from the responsive game menu.
+These are headset acceptance criteria, not verified gameplay results. Use a
+familiar authorized chart with clearly separated head and rim notes. After
+transferring the chart and audio as described in step 6, reopen the host and
+start from the responsive game menu.
 
 - [ ] **Select a chart:** Use the left thumbstick and A to navigate to song
   selection and choose the test chart. Confirm its title and intended
