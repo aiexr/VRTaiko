@@ -46,6 +46,28 @@ The managed build and headset behavior still need verification. Check tracking,
 recenter, simultaneous strikes, readability, audio timing and suspend/resume
 on device. Native Android text-entry dialogs have no VR equivalent yet.
 
+### Verify full-game startup and resume
+
+Run these checks on a headset with the experimental `dev.opentaiko.quest`
+host, not OpenTaiko VR Practice. A managed presentation event alone does not
+confirm visible rendering or responsive controls.
+
+- [ ] **Cold launch:** With the host fully stopped, open it and record the
+  startup stages reported by Android diagnostics. Check that the cabinet
+  displays the full OpenTaiko game rather than a blank or frozen screen.
+- [ ] **Playable menu:** Reach a readable game menu. Move the selection with
+  the left thumbstick, open an item with A and return with B. Confirm each
+  action produces the expected visible change.
+- [ ] **Standby and resume:** Leave the menu open, put the headset into standby,
+  then wake it and return to the host. Check that the display updates, Y
+  recenters the cabinet and the menu controls still respond.
+- [ ] **Reopen:** Quit the host, open it again and repeat the menu checks.
+  Record whether the result differs from the initial launch or resume.
+
+For each failure, record the checklist step, last completed startup stage
+(if reported), what appeared in the headset, which inputs responded and the
+exact error messages from the headset or Android diagnostics.
+
 ### Troubleshooting full-game startup
 
 These checks apply to `dev.opentaiko.quest`, not the standalone practice APK.
