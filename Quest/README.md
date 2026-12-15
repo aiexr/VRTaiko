@@ -68,6 +68,44 @@ For each failure, record the checklist step, last completed startup stage
 (if reported), what appeared in the headset, which inputs responded and the
 exact error messages from the headset or Android diagnostics.
 
+### Verify the first playable song
+
+These are headset acceptance criteria, not verified gameplay results. Before
+launch, place an authorized local chart and its matching audio in the host's
+`Songs` directory documented above. Choose a familiar chart with clearly
+separated head and rim notes. Start from the responsive game menu.
+
+- [ ] **Select a chart:** Use the left thumbstick and A to navigate to song
+  selection and choose the test chart. Confirm its title and intended
+  difficulty are visible. If missing, record the relative chart and audio
+  paths, expected title and what the song list displays.
+- [ ] **Load the song:** Start the selected chart through the visible menus.
+  Confirm loading gives way to an advancing note lane and the matching music.
+  Record the last visible screen, whether notes or audio started and any
+  loading errors if progress stops.
+- [ ] **Judge tracked-stick hits:** With each hand, strike the head for Don
+  and the rim for Ka as matching notes reach the judgment point. Confirm the
+  visible stick tip meets the intended surface and each timed strike produces
+  one successful in-game judgment. Record the hand, note type, contact point
+  and observed judgment for missed, swapped or duplicate inputs.
+- [ ] **Check audio timing:** Compare the music beat with matching notes near
+  the beginning and end of the song. Listen for hit sounds aligned with each
+  strike. Record silence, dropouts, consistent delay or increasing drift and
+  when each occurs.
+- [ ] **Check haptics:** Alternate hands on isolated hits. Expect a short pulse
+  in the striking controller, not the idle one. Record the hand and hit type
+  for missing, delayed, repeated or wrong-controller feedback.
+- [ ] **Return to the menu:** Finish the song and follow the on-screen prompts
+  back to song selection. Confirm the gameplay audio ends, the selection moves
+  and the chart can be selected again. Record any frozen screen, lingering
+  gameplay audio or unresponsive input.
+
+Classify the first failure separately: no responsive menu is a startup or
+menu issue; a missing chart or stalled song load is a discovery or loading
+issue; incorrect judgments, timing or feedback during play are gameplay
+issues. Record the last successful step and first diagnostic error alongside
+what was visible and audible in the headset.
+
 ### Verify asset extraction and upgrade recovery
 
 These are acceptance criteria for the experimental host, not guarantees of
