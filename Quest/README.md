@@ -46,6 +46,31 @@ The managed build and headset behavior still need verification. Check tracking,
 recenter, simultaneous strikes, readability, audio timing and suspend/resume
 on device. Native Android text-entry dialogs have no VR equivalent yet.
 
+### Troubleshooting full-game startup
+
+These checks apply to `dev.opentaiko.quest`, not the standalone practice APK.
+Practice does not require the full game's libraries, skin or song data.
+
+- **App storage unavailable:** Close the host, check that the headset has free
+  space and that app storage is accessible, then relaunch. Startup needs writable
+  storage to prepare game files.
+- **Missing libraries or game data:** Follow the Android host guide above. Use
+  authorized arm64 BASS and FFmpeg libraries and an authorized copy of the
+  required game data and skin. Check the listed `OpenTaiko/` directories before
+  rebuilding. Adding songs alone does not supply these files.
+- **Startup stalls or the cabinet stays blank:** Record the last reported startup
+  stage and the first error in Android diagnostics. If startup stops during file
+  extraction, check storage and packaged data first. A managed presentation
+  event does not prove that a frame appeared in the headset.
+- **No crash log:** Storage can fail before crash logging starts or while a log
+  is being written. Check Android diagnostics for the original startup error;
+  a separate log-write warning is not necessarily the cause.
+
+For recovery, close the host and back up `Android/data/dev.opentaiko.quest/files/Songs`
+to a separate location before changing the installation. Verify the backup.
+Do not clear app data, uninstall or delete the app's files to troubleshoot a
+stall. If storage is inaccessible, restore access before attempting a backup.
+
 ## Host checks
 
 ```sh
