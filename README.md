@@ -4,7 +4,11 @@
 
 Once installed, the standalone practice app runs directly on your headset. You do not need a PC connection, songs or additional game data to play.
 
-The full OpenTaiko rhythm game is a separate, experimental build. This guide covers local installation; no public APK listing or on-headset verification is confirmed.
+**Looking for the full rhythm game?** OpenTaiko VR Practice cannot launch it. Follow the [experimental full-game setup and startup guide](Quest/README.md#experimental-game-host) to build and install the separate Android host.
+
+Launch the host first and allow initial extraction to finish and create the `Songs` directory. Then close the host, transfer your authorized charts and matching audio into `Songs`, and reopen it to test gameplay.
+
+The instructions below cover standalone practice. No public APK listing or successful full-game startup on Quest is confirmed.
 
 ## 1. Get the practice APK
 
