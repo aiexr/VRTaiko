@@ -1,0 +1,76 @@
+#include "Scene.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+
+using namespace vr;
+static Stick tip(float x, float z)
+{
+    return {{}, Head+Point{x,0,0}+Normal*z,true};
+}
+
+int main()
+{
+    Stroke stroke;
+    assert(stroke.update(tip(0,-.05f),0)==None);
+    assert(stroke.update(tip(0,.08f),0)==None);
+    assert(stroke.update(tip(0,-.08f),0)==F);
+    assert(stroke.update(tip(0,.01f),0)==None);
+    assert(stroke.update(tip(0,-.05f),0)==None);
+    stroke.update(tip(.22f,.05f),0);
+    assert(stroke.update(tip(.22f,-.05f),0)==D);
+    stroke.update(tip(0,.05f),0);
+    stroke.update({},0);
+    assert(stroke.update(tip(0,-.05f),0)==None);
+    stroke.update(tip(.32f,.05f),1);
+    assert(stroke.update(tip(.32f,-.05f),1)==None);
+    stroke.update(tip(.16f,.05f),1);
+    assert(stroke.update(tip(.28f,-.05f),1)==K);
+    stroke.update(tip(0,.05f),1);
+    assert(stroke.update(tip(0,-.05f),1)==J);
+
+    Drum g;
+    Input next;
+    next.sticks[0]=tip(-.23f,.05f);
+    next.sticks[1]=tip(.03f,.05f);
+    g.update(next,.01f);
+    next.sticks[0]=tip(-.23f,-.05f);
+    next.sticks[1]=tip(.03f,-.05f);
+    next.ok=true;
+    next.x=-1;
+    g.update(next,.01f);
+    assert(g.keys[0]==D && g.keys[1]==J && g.keys[2]==Enter && g.keys[3]==Left);
+    assert(g.don==1 && g.ka==1 && g.tempo==115 && g.metronome && g.tick);
+    g.update(next,.01f);
+    for (auto key : g.keys) assert(key==None);
+    g.update({},.01f);
+    next={};
+    next.back=true;
+    next.y=1;
+    g.update(next,.01f);
+    assert(g.keys[2]==Escape && g.keys[3]==UpArrow);
+    assert(g.don==0 && g.ka==0 && !g.metronome);
+    g.update({},.01f);
+    next.y=-1;
+    g.update(next,.01f);
+    assert(g.keys[3]==Down);
+    g.resetTracking();
+    next.y=0;
+    next.x=1;
+    g.update(next,.01f);
+    assert(g.keys[3]==Right);
+    Scene scene;
+    for (float aspect : {0.f,16.f/9,4.f/3})
+    {
+        scene.draw(g,aspect);
+        int screen=0;
+        assert(!scene.vertices.empty() && scene.vertices.size()%3==0);
+        for (auto v : scene.vertices)
+        {
+            assert(std::isfinite(dot(v.position,v.position)));
+            if (v.u>=2 && v.u<=3) ++screen;
+        }
+        assert(screen==(aspect>0 ? 6 : 0));
+    }
+    std::cout << "Drum, input and scene tests passed\n";
+}

@@ -1,0 +1,27 @@
+#pragma once
+#include "Drum.hpp"
+#include <vector>
+#include <string>
+
+namespace vr
+{
+struct Vertex
+{
+    Point position;
+    uint8_t r, g, b, a;
+    float u = -1, v = -1;
+};
+
+class Scene
+{
+public:
+    std::vector<Vertex> vertices;
+    std::array<uint8_t,96> advance{};
+    void draw(const Drum& game, float screenAspect=0);
+private:
+    void quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alpha=255);
+    void text(float x, float y, float size, const std::string& line, unsigned color, float depth=-1.47f);
+    void box(Point center, Point half, unsigned color);
+    void cylinder(Point a, Point b, float radius, unsigned color, int sides=16);
+};
+}

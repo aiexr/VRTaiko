@@ -1,0 +1,7503 @@
+﻿using System.Diagnostics;
+using System.Drawing;
+using System.Numerics;
+using System.Text;
+using FDK;
+
+namespace OpenTaiko;
+// グローバル定数
+
+public enum ESystemSound {
+	BGMOptionScreen = 0,
+	BGMConfigScreen,
+	BGMStartupScreen,
+	BGMSelSongScreen,
+	SOUNDStageFailureSound,
+	SOUNDCursorMoveSound,
+	SOUNDGameStartSound,
+	SOUNDGameEndSound,
+	SOUNDStageClearSound,
+	SOUNDTitleSound,
+	SOUNDFullComboSound,
+	SOUNDCheerSound,
+	SOUNDSongLoadStartSound,
+	SOUNDDecideSound,
+	SOUNDCancelSound,
+	SOUNDChangeSound,
+	//SOUND赤,
+	//SOUND青,
+	SOUNDBalloon,
+	SOUNDSongDecideSound,
+	SOUNDGradeAnnounce,
+	SOUNDTrainingPlayback,
+	SOUNDTrainingStop,
+	soundTrainingJumpPoint,
+	soundTrainingSkipSound,
+	SOUNDTrainingScroll,
+	Count               // システムサウンド総数の計算用
+}
+
+internal class CSkin : IDisposable {
+	// Class
+
+	public class CSystemSound : IDisposable {
+		// static フィールド
+
+		public static CSkin.CSystemSound? rLastPlaybackExclusiveSystemSound;
+
+		public ESoundGroup SoundGroup { get; private init; }
+
+		// フィールド、プロパティ
+
+		public bool bPlayed;
+		public bool bCompactTarget;
+		private bool _bLoop;
+		public bool bLoop {
+			get => _bLoop;
+			set {
+				this.rSound[0]?.SetLoop(value);
+				this.rSound[1]?.SetLoop(value);
+				_bLoop = value;
+			}
+		}
+		public bool bNotLoadedYet;
+		public bool bLoadedSuccessfuly;
+		public bool bExclusive;
+		public string strFileName = "";
+
+		// a BGM started during a transition waits until the fade-in ends; it reads as playing meanwhile
+		internal bool HoldExempt;                    // a transition's own sounds play at once
+		private bool _held, _heldResume;
+		private long? _heldTimestamp;
+		private static readonly List<CSystemSound> _heldSounds = [];
+
+		private bool HoldBack => SoundGroup == ESoundGroup.SongPlayback && !HoldExempt && CStageTransition.HoldsNewBgm;
+
+		private void Hold(bool resume) {
+			if (!_held) { _held = true; _heldSounds.Add(this); }
+			_heldResume = resume;
+			_heldTimestamp = null;
+		}
+
+		private void DropHold() {
+			if (!_held) return;
+			_held = false;
+			_heldSounds.Remove(this);
+		}
+
+		internal static void ReleaseHeld() {
+			var held = _heldSounds.ToArray();
+			_heldSounds.Clear();
+			foreach (var s in held) {
+				if (!s._held) continue;
+				s._held = false;
+				if (s.bDisposed) continue;
+				s.tPlay(s._heldResume);
+				if (s._heldTimestamp is long ms) s.SetTimestamp(ms);
+			}
+		}
+
+		internal static void DropHeld() {
+			foreach (var s in _heldSounds) s._held = false;
+			_heldSounds.Clear();
+		}
+
+		private CSound? nowSound => this.rSound[1 - this.nNextPlayingSoundNumber];
+		private CSound? nextSound => this.rSound[this.nNextPlayingSoundNumber];
+		public bool bIsPlaying {
+			get => _held || (this.nowSound?.IsPlaying ?? false);
+		}
+		public bool bIsFinishedPlaying {
+			get => !_held && (this.nowSound?.IsFinishedPlaying ?? false);
+		}
+		public float nPosition_CurrentlyPlayingSound {
+			get => this.nowSound?.SoundPosition ?? 0;
+			set => this.nowSound?.SetPanning(value);
+		}
+		public float nPosition_NextPlayingSound {
+			get => nextSound?.SoundPosition ?? 0;
+			set => nextSound?.SetPanning(value);
+		}
+		public double VolumePercent => this.nowSound?.GetGainPercent() ?? 100;
+		public float nAutomationLevel_CurrentSound {
+			get => this.nowSound?.AutomationLevel ?? 0;
+			set {
+				CSound? sound = this.nowSound;
+				if (sound != null) {
+					sound.AutomationLevel = value;
+				}
+			}
+		}
+		public double msTimeStamp_nowSound {
+			get {
+				if (_held) return _heldTimestamp ?? 0;
+				double msTimeStamp = 0;
+				this.nowSound?.tGetPlayPosition(out var bytesTimeStamp, out msTimeStamp);
+				return msTimeStamp;
+			}
+		}
+		public double msTimeStamp_nextSound {
+			get {
+				double msTimeStamp = 0;
+				this.nextSound?.tGetPlayPosition(out var bytesTimeStamp, out msTimeStamp);
+				return msTimeStamp;
+			}
+		}
+		public double Speed => this.nowSound?.PlaySpeed ?? 1;
+		public double nLength => nLength_of(0); // all rSound[i] has the same audio loaded
+		public double nLength_of(int i)
+			=> this.rSound[i]?.dbTotalPlayTime ?? 0; // only for debugging purpose
+
+		public uint Pointer { get => this.rSound[0]?.Pointer ?? 0; }
+
+
+		/// <summary>
+		/// コンストラクタ
+		/// </summary>
+		/// <param name="strFileName"></param>
+		/// <param name="bLoop"></param>
+		/// <param name="bExclusive"></param>
+		/// <param name="bCompact対象"></param>
+		public CSystemSound(string strFileName, bool bLoop, bool bExclusive, bool bCompactTarget, ESoundGroup soundGroup) {
+			this.strFileName = strFileName;
+			this.bLoop = bLoop;
+			this.bExclusive = bExclusive;
+			this.bCompactTarget = bCompactTarget;
+			SoundGroup = soundGroup;
+			this.bNotLoadedYet = true;
+			this.bPlayed = false;
+		}
+
+		public void UpdateSound(CSystemSound sound) {
+			if (sound.bDisposed)
+				return;
+			this.Dispose();
+			this.rSound = sound.rSound;
+			this.strFileName = sound.strFileName;
+
+			this.bLoadedSuccessfuly = sound.bLoadedSuccessfuly;
+			this.bDisposed = sound.bDisposed;
+		}
+
+
+		// メソッド
+
+		public void tLoading() {
+			this.bNotLoadedYet = false;
+			this.bLoadedSuccessfuly = false;
+			if (string.IsNullOrEmpty(this.strFileName))
+				throw new InvalidOperationException("ファイル名が無効です。");
+
+			if (!File.Exists(CSkin.Path(this.strFileName))) {
+				Trace.TraceWarning($"File not found: {this.strFileName}");
+				return;
+			}
+
+			for (int i = 0; i < 2; i++)     // 一旦Cloneを止めてASIO対応に専念
+			{
+				try {
+					this.rSound[i] = OpenTaiko.SoundManager?.tCreateSound(CSkin.Path(this.strFileName), SoundGroup);
+				} catch {
+					this.rSound[i] = null;
+					throw;
+				}
+			}
+			this.bLoadedSuccessfuly = true;
+			this.bDisposed = false;
+		}
+		public void tPlay(bool resume, double? msFrameworkTime = null) {
+			if (HoldBack) {
+				Hold(resume);
+				return;
+			}
+			if (this.bNotLoadedYet) {
+				try {
+					tLoading();
+				} catch (Exception e) {
+					Trace.TraceError(e.ToString());
+					Trace.TraceError("An exception occurred; continuing. (17668977-4686-4aa7-b3f0-e0b9a44975b8)");
+					this.bNotLoadedYet = false;
+				}
+			}
+			if (this.bExclusive) {
+				if (rLastPlaybackExclusiveSystemSound != null)
+					rLastPlaybackExclusiveSystemSound.tStop(msFrameworkTime);
+
+				rLastPlaybackExclusiveSystemSound = this;
+			}
+			if (resume) {
+				this.rSound[0]?.Resume(this.bLoop, msFrameworkTime);
+				this.rSound[1]?.Resume(this.bLoop, msFrameworkTime);
+			} else {
+				this.nextSound?.PlayStart(this.bLoop, msFrameworkTime);
+			}
+
+			this.bPlayed = true;
+			this.nNextPlayingSoundNumber = 1 - this.nNextPlayingSoundNumber;
+		}
+		public void tPlay(double? msFrameworkTime = null) => tPlay(resume: false, msFrameworkTime: msFrameworkTime);
+		public void tResume(double? msFrameworkTime = null) => tPlay(resume: true, msFrameworkTime: msFrameworkTime);
+		public void tStop(bool pause, double? msFrameworkTime = null) {
+			DropHold();
+			this.bPlayed = false;
+
+			if (pause) {
+				this.rSound[0]?.Pause(msFrameworkTime);
+				this.rSound[1]?.Pause(msFrameworkTime);
+			} else {
+				this.rSound[0]?.tStop(msFrameworkTime);
+				this.rSound[1]?.tStop(msFrameworkTime);
+			}
+			if (rLastPlaybackExclusiveSystemSound == this)
+				rLastPlaybackExclusiveSystemSound = null;
+		}
+		public void tStop(double? msFrameworkTime = null) => tStop(pause: false, msFrameworkTime: msFrameworkTime);
+		public void tPause(double? msFrameworkTime = null) => tStop(pause: true, msFrameworkTime: msFrameworkTime);
+
+		public void SetPanning(float pan) {
+			nPosition_CurrentlyPlayingSound = pan;
+			nPosition_NextPlayingSound = pan;
+		}
+
+		public void SetVolume(double vol) {
+			this.rSound[0]?.SetGain(vol);
+			this.rSound[1]?.SetGain(vol);
+		}
+
+		public void SetSpeed(double speed) {
+			if (this.rSound[0] != null) this.rSound[0]!.SetSpeedWhilePlaying(speed);
+			if (this.rSound[1] != null) this.rSound[1]!.SetSpeedWhilePlaying(speed);
+		}
+
+		public void SetTimestamp(long ms) {
+			if (_held) {
+				_heldTimestamp = ms;
+				return;
+			}
+			if (this.bNotLoadedYet) {
+				try {
+					tLoading();
+				} catch (Exception e) {
+					Trace.TraceError(e.ToString());
+					Trace.TraceError("An exception occurred; continuing. (17668977-4686-4aa7-b3f0-e0b9a44975b8)");
+					this.bNotLoadedYet = false;
+				}
+			}
+			// the buffer that plays; the idle one starts from the beginning whenever it is next used
+			this.nowSound?.tSetPosition(ms);
+		}
+
+		public void tAddMixer() {
+			if (OpenTaiko.SoundManager.GetCurrentSoundDeviceType() != "DirectShow") {
+				for (int i = 0; i < 2; i++) {
+					if (this.rSound[i] != null) {
+						OpenTaiko.SoundManager.AddMixer(this.rSound[i]!);
+					}
+				}
+			}
+		}
+
+		public void tRemoveMixer() {
+			if (OpenTaiko.SoundManager.GetCurrentSoundDeviceType() != "DirectShow") {
+				for (int i = 0; i < 2; i++) {
+					if (this.rSound[i] != null) {
+						OpenTaiko.SoundManager.RemoveMixer(this.rSound[i]!);
+					}
+				}
+			}
+		}
+
+		#region [ IDisposable 実装 ]
+		//-----------------
+		public void Dispose() {
+			DropHold();
+			if (!this.bDisposed) {
+				for (int i = 0; i < 2; i++) {
+					if (this.rSound[i] != null) {
+						OpenTaiko.SoundManager.tDisposeSound(this.rSound[i]!);
+						this.rSound[i] = null;
+					}
+				}
+				this.bLoadedSuccessfuly = false;
+				this.bDisposed = true;
+			}
+		}
+		//-----------------
+		#endregion
+
+		#region [ private ]
+		//-----------------
+		private bool bDisposed;
+		private int nNextPlayingSoundNumber;
+		private CSound?[] rSound = new CSound?[2];
+		//-----------------
+		#endregion
+	}
+
+
+	// Properties
+
+	// Hitsounds
+
+	public CHitSounds hsHitSoundsInformations = null!;
+
+	// Character specific voice samples
+
+	// Sounds{System.IO.Path.DirectorySeparatorChar}Clear
+
+	public CSystemSound[] voiceClearFailed = new CSystemSound[5];
+	public CSystemSound[] voiceClearClear = new CSystemSound[5];
+	public CSystemSound[] voiceClearFullCombo = new CSystemSound[5];
+	public CSystemSound[] voiceClearAllPerfect = new CSystemSound[5];
+	public CSystemSound[] voiceAIWin = new CSystemSound[5];
+	public CSystemSound[] voiceAILose = new CSystemSound[5];
+
+	// Sounds{System.IO.Path.DirectorySeparatorChar}Menu
+
+	public CSystemSound[] voiceMenuSongSelect = new CSystemSound[5];
+	public CSystemSound[] voiceMenuSongDecide = new CSystemSound[5];
+	public CSystemSound[] voiceMenuSongDecide_AI = new CSystemSound[5];
+	public CSystemSound[] voiceMenuDiffSelect = new CSystemSound[5];
+	public CSystemSound[] voiceMenuDanSelectStart = new CSystemSound[5];
+	public CSystemSound[] voiceMenuDanSelectPrompt = new CSystemSound[5];
+	public CSystemSound[] voiceMenuDanSelectConfirm = new CSystemSound[5];
+
+	// Sounds{System.IO.Path.DirectorySeparatorChar}Title
+
+	public CSystemSound[] voiceTitleSanka = new CSystemSound[5];
+
+	// Sounds{System.IO.Path.DirectorySeparatorChar}Tower
+
+	public CSystemSound[] voiceTowerMiss = new CSystemSound[5];
+
+	// Sounds{System.IO.Path.DirectorySeparatorChar}Result
+
+	public CSystemSound[] voiceResultBestScore = new CSystemSound[5];
+	public CSystemSound[] voiceResultClearFailed = new CSystemSound[5];
+	public CSystemSound[] voiceResultClearSuccess = new CSystemSound[5];
+	public CSystemSound[] voiceResultDanFailed = new CSystemSound[5];
+	public CSystemSound[] voiceResultDanRedPass = new CSystemSound[5];
+	public CSystemSound[] voiceResultDanGoldPass = new CSystemSound[5];
+
+	// General sound effects (Skin specific)
+
+	public CSystemSound bgmOptionScreen = null!;
+	public CSystemSound bgmConfigScreen = null!;
+	public CSystemSound bgmStartupScreen = null!;
+	public CSystemSound soundSTAGEFAILEDSound = null!;
+	public CSystemSound soundCursorMoveSound = null!;
+	public CSystemSound soundGameStartSound = null!;
+	public CSystemSound soundGameEndSound = null!;
+	public CSystemSound soundStageClearSound = null!;
+	public CSystemSound soundFullComboSound = null!;
+	public CSystemSound soundCheerSound = null!;
+	public CSystemSound soundSongLoadStartSound = null!;
+	public CSystemSound soundDecideSFX = null!;
+	public CSystemSound soundCancelSFX = null!;
+	public CSystemSound soundChangeSFX = null!;
+	public CSystemSound? soundSongSelectChara = null;
+	public CSystemSound soundSkip = null!;
+	public CSystemSound soundEntry = null!;
+	public CSystemSound soundError = null!;
+	public CSystemSound? soundsanka = null;
+	public CSystemSound soundBomb = null!;
+	//add
+	public CSystemSound soundSongDecideSound = null!;
+	public CSystemSound soundSongDecide_AI = null!;
+
+	public CSystemSound bgmTitle = null!;
+	public CSystemSound bgmTitleIn = null!;
+	public CSystemSound bgmSelSongScreen = null!;
+	public CSystemSound bgmSelSongScreenIn = null!;
+	public CSystemSound bgmSongSelect_AI = null!;
+	public CSystemSound bgmSongSelect_AI_In = null!;
+
+	public CSystemSound soundTrainingPlaybackSound = null!;
+	public CSystemSound soundTrainingStopSound = null!;
+	public CSystemSound soundTrainingToggleBookmarkSFX = null!;
+	public CSystemSound soundTrainingSkipSound = null!;
+	public CSystemSound soundTrainingModeScrollSFX = null!;
+	public CSystemSound? soundChallengeVoice = null;
+	public CSystemSound? soundDanSelectStart = null;
+	public CSystemSound? soundDanSongSelectCheck = null;
+
+	public CSystemSound soundDanSongSelectIn = null!;
+
+	public CSystemSound soundDanSelectBGM = null!;
+	public CSystemSound soundDanSongSelect = null!;
+
+	public CSystemSound soundOnlineLoungeBGM = null!;
+	public CSystemSound soundTowerSelectBGM = null!;
+
+	public CSystemSound[] soundExToExtra = null!;
+	public CSystemSound[] soundExtraToEx = null!;
+
+	public CSystemSound calibrationTick = null!;
+
+	public CSystemSound[] soundModal = null!;
+
+
+	public CSystemSound? soundSelectAnnounce = null;
+
+	// Tower Sfx
+	public CSystemSound? soundTowerMiss = null;
+
+	//public Cシステムサウンド soundRed = null;
+	//public Cシステムサウンド soundBlue = null;
+	public CSystemSound soundBalloon = null!;
+	public CSystemSound soundKusudama = null!;
+	public CSystemSound soundKusudamaMiss = null!;
+
+	#region [ For disposing ]
+	public List<CSystemSound> listSystemSound = new();
+	#endregion
+
+	internal CSystemSound SndCAbsolute(string FileName, bool bLoop, bool bExclusive, bool bCompactTarget, ESoundGroup soundGroup) {
+		CSystemSound snd = new(FileName, bLoop, bExclusive, bCompactTarget, soundGroup);
+		listSystemSound.Add(snd);
+		return snd;
+	}
+
+
+	// スキンの切り替えについて___
+	//
+	// _スキンの種類は大きく分けて2種類。Systemスキンとboxdefスキン。
+	// 　前者はSystem/フォルダにユーザーが自らインストールしておくスキン。
+	// 　後者はbox.defで指定する、曲データ制作者が提示するスキン。
+	//
+	// _Config画面で、2種のスキンを区別無く常時使用するよう設定することができる。
+	// _box.defの#SKINPATH 設定により、boxdefスキンを一時的に使用するよう設定する。
+	// 　(box.defの効果の及ばない他のmuxic boxでは、当該boxdefスキンの有効性が無くなる)
+	//
+	// これを実現するために___
+	// _Systemスキンの設定情報と、boxdefスキンの設定情報は、分離して持つ。
+	// 　(strSystem～～ と、strBoxDef～～～)
+	// _Config画面からは前者のみ書き換えできるようにし、
+	// 　選曲画面からは後者のみ書き換えできるようにする。(SetCurrent...())
+	// _読み出しは両者から行えるようにすると共に
+	// 　選曲画面用に二種の情報を区別しない読み出し方法も提供する(GetCurrent...)
+
+	private object lockBoxDefSkin;
+	public static bool bUseBoxDefSkin = true;                       // box.defからのスキン変更を許容するか否か
+
+	public string strSystemSkinRoot = null!;
+	public string[] strSystemSkinSubfolders = null!;     // List<string>だとignoreCaseな検索が面倒なので、配列に逃げる :-)
+	private string[]? _strBoxDefSkinSubfolders = null;
+	public string[]? strBoxDefSkinSubfolders {
+		get {
+			lock (lockBoxDefSkin) {
+				return _strBoxDefSkinSubfolders;
+			}
+		}
+		set {
+			lock (lockBoxDefSkin) {
+				_strBoxDefSkinSubfolders = value;
+			}
+		}
+	}           // 別スレッドからも書き込みアクセスされるため、スレッドセーフなアクセス法を提供
+
+	private static string strSystemSkinSubfolderFullName = null!;           // Config画面で設定されたスキン
+	private static string strBoxDefSkinSubfolderFullName = "";      // box.defで指定されているスキン
+
+	/// <summary>
+	/// スキンパス名をフルパスで取得する
+	/// </summary>
+	/// <param name="bFromUserConfig">ユーザー設定用ならtrue, box.defからの設定ならfalse</param>
+	/// <returns></returns>
+	public string GetCurrentSkinSubfolderFullName(bool bFromUserConfig) {
+		if (!bUseBoxDefSkin || bFromUserConfig == true || strBoxDefSkinSubfolderFullName == "") {
+			return strSystemSkinSubfolderFullName;
+		} else {
+			return strBoxDefSkinSubfolderFullName;
+		}
+	}
+	/// <summary>
+	/// スキンパス名をフルパスで設定する
+	/// </summary>
+	/// <param name="value">スキンパス名</param>
+	/// <param name="bFromUserConfig">ユーザー設定用ならtrue, box.defからの設定ならfalse</param>
+	public void SetCurrentSkinSubfolderFullName(string value, bool bFromUserConfig) {
+		if (bFromUserConfig) {
+			strSystemSkinSubfolderFullName = value;
+		} else {
+			strBoxDefSkinSubfolderFullName = value;
+		}
+	}
+
+	#region [ Lua Stages and Custom Menus ]
+
+	public CMainMenuSettings MainMenuSettings = null!;
+
+	public void CleanupModules() {
+		LuaStageWrapper.PropagateOnDestroy();
+		LuaStageWrapper.ResetLuaStagesDictionary();
+		LuaActivityWrapper.PropagateOnDestroy();
+		LuaActivityWrapper.ResetLuaActivityDictionary();
+		// Transitions LAST — onDestroy runs after Stages/Activities (mirror of the load order).
+		LuaTransitionWrapper.PropagateOnDestroy();
+		LuaTransitionWrapper.ResetTransitionsDictionary();
+	}
+
+	// Closing the game tears the skin down too: every module gets its onDestroy while the engine is still up.
+	// Nothing is disposed afterwards, as the process ends.
+	public static void DestroyModulesOnExit() {
+		LuaStageWrapper.PropagateOnDestroy();
+		LuaActivityWrapper.PropagateOnDestroy();
+		LuaTransitionWrapper.PropagateOnDestroy();
+	}
+
+	/// <summary>
+	/// Loads the skin's Lua modules (Stages / Activities / ROActivities) INCREMENTALLY: instantiate each,
+	/// then onStart()/loadAssets each, yielding a 0..1 progress fraction after every unit. The boot stage
+	/// drives this from its Draw loop (a time-budgeted batch per frame), so the loading screen renders +
+	/// the bar advances normally instead of blocking. Per-unit granularity keeps any single step short.
+	/// Instantiate-all-then-onStart-all per category preserves the original ordering (a module's onStart may
+	/// reference another already-instantiated module).
+	/// </summary>
+	// Boot-screen status of the incremental module preload: what is loading right now and how far along
+	// (the startup stage prints it under its step list).
+	public static volatile string LoadingModuleLabel = "";
+	public static volatile int LoadingModuleStep = 0;
+	public static volatile int LoadingModuleTotal = 0;
+
+	// <game>/Global/Modules/<type>: the Lua modules every skin loads, laid out like a skin's Modules folder
+	public static string GlobalModulesFolder(string type) =>
+		System.IO.Path.Combine(OpenTaiko.strEXEFolder, "Global", "Modules", type);
+
+	public static string GlobalModulePath(string type, string name) =>
+		OpenTaiko.ResolveAssetPath(System.IO.Path.Combine(GlobalModulesFolder(type), name));
+
+	// true for a script under Global/Modules: its lookups by name and its require look at the global modules first
+	public static bool IsGlobalModuleFolder(string dir) {
+		if (string.IsNullOrWhiteSpace(dir)) return false;
+		string full = System.IO.Path.GetFullPath(dir);
+		bool under(string? root) => root != null && full.StartsWith(
+			System.IO.Path.GetFullPath(System.IO.Path.Combine(root, "Global", "Modules")) + System.IO.Path.DirectorySeparatorChar,
+			StringComparison.OrdinalIgnoreCase);
+		return under(OpenTaiko.strEXEFolder) || under(OpenTaiko.strBundleFolder);
+	}
+
+	private static string[] SkinModuleNames(string type) =>
+		DirectoryUtils.SafeGetDirectories(CSkin.Path($"Modules/{type}")).Select(_path => System.IO.Path.GetFileName(_path)).ToArray();
+
+	private static string[] GlobalModuleNames(string type) =>
+		OpenTaiko.GetMergedDirectories(GlobalModulesFolder(type)).Select(_path => System.IO.Path.GetFileName(_path)).ToArray();
+
+	internal IEnumerator<float> LoadModulesIncrementally() {
+		// the nameplate list with this skin's pack, before the skin's scripts read it
+		OpenTaiko.Databases?.DBNameplateUnlockables?.tReload(CSkin.Path(""));
+
+		// Main Menu Settings
+		MainMenuSettings = new CMainMenuSettings();
+		MainMenuSettings.tReloadMenus();
+
+		string[] _transitionsList = SkinModuleNames("Transitions");
+		string[] _globalTransitionsList = GlobalModuleNames("Transitions");
+		string[] _modulesList = SkinModuleNames("Stages");
+		string[] _globalModulesList = GlobalModuleNames("Stages");
+		string[] _actList = SkinModuleNames("Activities");
+		string[] _globalActList = GlobalModuleNames("Activities");
+		string[] _roActList = SkinModuleNames("ROActivities");
+		string[] _globalRoActList = GlobalModuleNames("ROActivities");
+
+		// _boot and _title belong to the skin: with either in Global/Modules/Stages no module loads,
+		// and the first stage change shows the error instead
+		LuaStageWrapper.GlobalCoreStage = _globalModulesList.FirstOrDefault(n => LuaStageWrapper.CoreStages.Contains(n));
+		if (LuaStageWrapper.GlobalCoreStage != null) {
+			Trace.TraceError($"Global/Modules/Stages/{LuaStageWrapper.GlobalCoreStage}: _boot and _title must be in the skin's Modules/Stages folder.");
+			yield break;
+		}
+
+		// Each item is processed twice (instantiate, then onStart).
+		int total = (_transitionsList.Length + _globalTransitionsList.Length + _modulesList.Length + _globalModulesList.Length
+			+ _actList.Length + _globalActList.Length + _roActList.Length + _globalRoActList.Length) * 2;
+		if (total <= 0) yield break;
+		int done = 0;
+
+		// onStart is driven as a coroutine (BeginOnStart + StepOnStart): a stage that calls coroutine.yield(p)
+		// in its onStart spreads its load across many MoveNext()s with live sub-progress, so a heavy onStart
+		// no longer blocks one whole step (the boot/skin-reload freeze). A non-yielding onStart finishes on
+		// the first step ⇒ same as before.
+
+		// Each unit of work announces itself to the boot screen (kind, name, phase, step count); debug builds
+		// also time each module's instantiation (its script's top-level chunk) and onStart into the log, so a
+		// slow module shows up by name when the boot bar stalls.
+		var sw = new Stopwatch();
+		LoadingModuleTotal = total; LoadingModuleStep = 0;
+		void beginStep(string kind, string name, string phase) {
+			LoadingModuleLabel = $"{kind} {name} ({phase})";
+			LoadingModuleStep = done + 1;
+			sw.Restart();
+		}
+		void logStep(string kind, string name, string phase) {
+#if DEBUG
+			Trace.TraceInformation($"[BOOT] {kind} {name} {phase}: {sw.Elapsed.TotalMilliseconds:F0} ms (step {done + 1}/{total})");
+#endif
+		}
+
+		// Transitions FIRST — onStart runs before Stages/Activities so they're ready for the first stage switch.
+		var transitions = new List<(string name, LuaTransitionWrapper w)>();
+		foreach (string _t in _transitionsList) {
+			beginStep("transition", _t, "load"); transitions.Add((_t, new LuaTransitionWrapper(_t, false))); logStep("transition", _t, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (string _t in _globalTransitionsList) {
+			beginStep("global transition", _t, "load"); transitions.Add((_t, new LuaTransitionWrapper(_t, true))); logStep("global transition", _t, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (var (name, _t) in transitions) {
+			beginStep("transition", name, "onStart"); _t.BeginOnStart();
+			while (_t.StepOnStart(out var sub)) yield return (done + Math.Clamp(sub, 0f, 1f)) / total;
+			logStep("transition", name, "onStart");
+			yield return ++done / (float)total;
+		}
+
+		// Lua Stages
+		var stages = new List<(string name, LuaStageWrapper w)>();
+		foreach (string _module in _modulesList) {
+			beginStep("stage", _module, "load"); stages.Add((_module, new LuaStageWrapper(_module, false))); logStep("stage", _module, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (string _module in _globalModulesList) {
+			beginStep("global stage", _module, "load"); stages.Add((_module, new LuaStageWrapper(_module, true))); logStep("global stage", _module, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (var (name, _s) in stages) {
+			beginStep("stage", name, "onStart"); _s.BeginOnStart();
+			while (_s.StepOnStart(out var sub)) yield return (done + Math.Clamp(sub, 0f, 1f)) / total;
+			logStep("stage", name, "onStart");
+			yield return ++done / (float)total;
+		}
+
+		// Lua Activities
+		var acts = new List<(string name, LuaActivityWrapper w)>();
+		foreach (string _act in _actList) {
+			beginStep("activity", _act, "load"); acts.Add((_act, new LuaActivityWrapper(_act, false))); logStep("activity", _act, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (string _act in _globalActList) {
+			beginStep("global activity", _act, "load"); acts.Add((_act, new LuaActivityWrapper(_act, true))); logStep("global activity", _act, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (var (name, _a) in acts) {
+			beginStep("activity", name, "onStart"); _a.BeginOnStart();
+			while (_a.StepOnStart(out var sub)) yield return (done + Math.Clamp(sub, 0f, 1f)) / total;
+			logStep("activity", name, "onStart");
+			yield return ++done / (float)total;
+		}
+
+		// Lua RO Activities
+		var roActs = new List<(string name, LuaROActivityWrapper w)>();
+		foreach (string _act in _roActList) {
+			beginStep("roactivity", _act, "load"); roActs.Add((_act, new LuaROActivityWrapper(_act, false))); logStep("roactivity", _act, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (string _act in _globalRoActList) {
+			beginStep("global roactivity", _act, "load"); roActs.Add((_act, new LuaROActivityWrapper(_act, true))); logStep("global roactivity", _act, "load");
+			yield return ++done / (float)total;
+		}
+		foreach (var (name, _a) in roActs) {
+			beginStep("roactivity", name, "onStart"); _a.BeginOnStart();
+			while (_a.StepOnStart(out var sub)) yield return (done + Math.Clamp(sub, 0f, 1f)) / total;
+			logStep("roactivity", name, "onStart");
+			yield return ++done / (float)total;
+		}
+		LoadingModuleLabel = ""; LoadingModuleStep = total;
+	}
+
+	/// <summary>
+	/// Synchronous full load of all skin modules — used by the skin reload/change path (<c>LoadSkin</c>),
+	/// where blocking is acceptable. The boot uses the incremental <see cref="LoadModulesIncrementally"/>
+	/// (driven by the boot stage's render loop) so its loading bar animates.
+	/// </summary>
+	public void FetchMenusAndModules() {
+		var steps = LoadModulesIncrementally();
+		while (steps.MoveNext()) { }
+	}
+
+	#endregion
+
+
+	// Constructor
+	public CSkin(string _strSkinSubfolderFullName, bool _bUseBoxDefSkin) {
+		CleanupModules();
+		lockBoxDefSkin = new object();
+		strSystemSkinSubfolderFullName = _strSkinSubfolderFullName;
+		bUseBoxDefSkin = _bUseBoxDefSkin;
+		InitializeSkinPathRoot();
+		ReloadSkinPaths();
+		PrepareReloadSkin();
+	}
+
+	public CSkin() {
+		CleanupModules();
+		lockBoxDefSkin = new object();
+		InitializeSkinPathRoot();
+		bUseBoxDefSkin = true;
+		ReloadSkinPaths();
+		PrepareReloadSkin();
+	}
+	private string InitializeSkinPathRoot() {
+		strSystemSkinRoot = System.IO.Path.Combine(OpenTaiko.strEXEFolder, "System" + System.IO.Path.DirectorySeparatorChar);
+		return strSystemSkinRoot;
+	}
+
+	/// <summary>
+	/// Skin(Sounds)を再読込する準備をする(再生停止,Dispose,ファイル名再設定)。
+	/// あらかじめstrSkinSubfolderを適切に設定しておくこと。
+	/// その後、ReloadSkinPaths()を実行し、strSkinSubfolderの正当性を確認した上で、本メソッドを呼び出すこと。
+	/// 本メソッド呼び出し後に、PreloadSystemSounds()を実行することで、システムサウンドを読み込み直す。
+	/// PreloadSystemSounds()の内容は本メソッド内に含めないこと。起動時はPreloadSystemSounds()相当の処理をCEnumSongsで行っているため。
+	/// </summary>
+	public void PrepareReloadSkin() {
+		Trace.TraceInformation("SkinPath設定: {0}",
+			(strBoxDefSkinSubfolderFullName == "") ?
+				strSystemSkinSubfolderFullName :
+				strBoxDefSkinSubfolderFullName
+		);
+
+		ReloadSystemSounds();
+		tReadSkinConfig();
+
+		//hsHitSoundsInformations = new CHitSounds(Path(@$"Sounds{System.IO.Path.DirectorySeparatorChar}HitSounds{System.IO.Path.DirectorySeparatorChar}HitSounds.json"));
+		hsHitSoundsInformations = new CHitSounds(@$"Global{System.IO.Path.DirectorySeparatorChar}HitSounds");
+	}
+
+	public void ReloadSystemSounds() {
+		UnloadSystemSounds();
+
+		this.soundCursorMoveSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Move.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundDecideSFX = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Decide.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundChangeSFX = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Change.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundCancelSFX = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Cancel.ogg", false, false, true, ESoundGroup.SoundEffect);
+		this.soundCheerSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Audience.ogg", false, false, true, ESoundGroup.SoundEffect);
+		this.soundSTAGEFAILEDSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Stage failed.ogg", false, true, true, ESoundGroup.Voice);
+		this.soundGameStartSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Game start.ogg", false, false, false, ESoundGroup.Voice);
+		this.soundGameEndSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Game end.ogg", false, true, false, ESoundGroup.Voice);
+		this.soundStageClearSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Stage clear.ogg", false, true, true, ESoundGroup.Voice);
+		this.soundFullComboSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Full combo.ogg", false, false, true, ESoundGroup.Voice);
+		this.soundSongLoadStartSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Now loading.ogg", false, true, true, ESoundGroup.Unknown);
+		//this.bgm選曲画面 = new Cシステムサウンド(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Select BGM.ogg", true, true, false, ESoundGroup.SongPlayback);
+		//this.soundSongSelectChara = new Cシステムサウンド(@$"Sounds{System.IO.Path.DirectorySeparatorChar}SongSelect Chara.ogg", false, false, false, ESoundGroup.SongPlayback);
+		this.soundSkip = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Skip.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundEntry = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Entry.ogg", true, false, false, ESoundGroup.Voice);
+		this.soundError = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Error.ogg", false, false, false, ESoundGroup.SoundEffect);
+		//this.soundsanka = new Cシステムサウンド(@$"Sounds{System.IO.Path.DirectorySeparatorChar}sanka.ogg", false, false, false, ESoundGroup.Voice);
+		this.soundBomb = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Bomb.ogg", false, false, false, ESoundGroup.SoundEffect);
+
+		//this.soundRed               = new Cシステムサウンド( @$"Sounds{System.IO.Path.DirectorySeparatorChar}dong.ogg",            false, false, true, ESoundType.SoundEffect );
+		//this.soundBlue              = new Cシステムサウンド( @$"Sounds{System.IO.Path.DirectorySeparatorChar}ka.ogg",              false, false, true, ESoundType.SoundEffect );
+		this.soundBalloon = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}balloon.ogg", false, false, true, ESoundGroup.SoundEffect);
+		this.soundKusudama = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Kusudama.ogg", false, false, true, ESoundGroup.SoundEffect);
+		this.soundKusudamaMiss = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}KusudamaMiss.ogg", false, false, true, ESoundGroup.SoundEffect);
+		this.soundSongDecideSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}SongDecide.ogg", false, false, true, ESoundGroup.Voice);
+		this.soundSongDecide_AI = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}SongDecide_AI.ogg", false, false, true, ESoundGroup.Voice);
+
+		this.bgmStartupScreen = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}Setup.ogg", true, true, false, ESoundGroup.SongPlayback);
+		this.bgmTitleIn = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}Title_Start.ogg", false, false, true, ESoundGroup.SongPlayback);
+		this.bgmTitle = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}Title.ogg", true, false, true, ESoundGroup.SongPlayback);
+		this.bgmOptionScreen = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}Option.ogg", true, true, false, ESoundGroup.SongPlayback);
+		this.bgmConfigScreen = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}Config.ogg", true, true, false, ESoundGroup.SongPlayback);
+		this.bgmSelSongScreenIn = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}SongSelect_Start.ogg", false, false, true, ESoundGroup.SongPlayback);
+		this.bgmSelSongScreen = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}SongSelect.ogg", true, false, true, ESoundGroup.SongPlayback);
+		this.bgmSongSelect_AI_In = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}SongSelect_AI_Start.ogg", false, false, true, ESoundGroup.SongPlayback);
+		this.bgmSongSelect_AI = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}BGM{System.IO.Path.DirectorySeparatorChar}SongSelect_AI.ogg", true, false, true, ESoundGroup.SongPlayback);
+
+		this.soundTrainingPlaybackSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Resume.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundTrainingStopSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Pause.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundTrainingModeScrollSFX = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Scroll.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundTrainingToggleBookmarkSFX = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Jump Point.ogg", false, false, false, ESoundGroup.SoundEffect);
+		this.soundTrainingSkipSound = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Traning Skip.ogg", false, false, false, ESoundGroup.SoundEffect);
+
+		this.soundDanSongSelectIn = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Dan{System.IO.Path.DirectorySeparatorChar}Dan_In.ogg", false, false, false, ESoundGroup.SoundEffect);
+
+		this.soundDanSelectBGM = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Dan{System.IO.Path.DirectorySeparatorChar}DanSelectBGM.ogg", true, false, false, ESoundGroup.SongPlayback);
+		this.soundDanSongSelect = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Dan{System.IO.Path.DirectorySeparatorChar}DanSongSelect.ogg", false, false, false, ESoundGroup.SoundEffect);
+
+		this.soundOnlineLoungeBGM = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}OnlineLounge{System.IO.Path.DirectorySeparatorChar}BGM.ogg", true, false, false, ESoundGroup.SongPlayback);
+		this.soundTowerSelectBGM = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Tower{System.IO.Path.DirectorySeparatorChar}BGM.ogg", true, false, false, ESoundGroup.SongPlayback);
+
+		soundExToExtra = new[] { SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}SongSelect{System.IO.Path.DirectorySeparatorChar}0{System.IO.Path.DirectorySeparatorChar}ExToExtra.ogg", false, false, false, ESoundGroup.SoundEffect) }; // Placeholder until Komi decides
+		soundExtraToEx = new[] { SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}SongSelect{System.IO.Path.DirectorySeparatorChar}0{System.IO.Path.DirectorySeparatorChar}ExtraToEx.ogg", false, false, false, ESoundGroup.SoundEffect) }; // what to do with it lol
+
+		calibrationTick = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Calibrate.ogg", false, false, false, ESoundGroup.SoundEffect);
+
+		soundModal = new CSystemSound[6];
+		for (int i = 0; i < soundModal.Length - 1; i++) {
+			soundModal[i] = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Modals{System.IO.Path.DirectorySeparatorChar}" + i.ToString() + ".ogg", false, false, false, ESoundGroup.SoundEffect);
+		}
+		soundModal[soundModal.Length - 1] = SndCAbsolute(@$"Sounds{System.IO.Path.DirectorySeparatorChar}Modals{System.IO.Path.DirectorySeparatorChar}Coin.ogg", false, false, false, ESoundGroup.SoundEffect);
+	}
+
+	public void UnloadSystemSounds() {
+		// concurrent
+		var list = Interlocked.Exchange(ref this.listSystemSound, []);
+		for (int i = 0; i < list.Count; ++i) {
+			var snd = list.ElementAtOrDefault(i);
+			if (snd?.bLoadedSuccessfuly ?? false) {
+				snd.tStop();
+				snd.Dispose();
+			}
+		}
+		list.Clear();
+	}
+
+	public void PreloadSystemSounds() {
+		int count = this.listSystemSound.Count;
+		for (int i = 0; i < count; ++i) { // concurrent
+			try {
+				var snd = this.listSystemSound.ElementAtOrDefault(i);
+				if (snd != null && !snd.bExclusive)   // BGM系以外のみ読み込む。(BGM系は必要になったときに読み込む)
+				{
+					CSystemSound cSystemSound = snd;
+					if (cSystemSound.bCompactTarget) {
+						try {
+							cSystemSound.tLoading();
+							Trace.TraceInformation("システムサウンドを読み込みました。({0})", cSystemSound.strFileName);
+						} catch (FileNotFoundException e) {
+							Trace.TraceWarning(e.ToString());
+							Trace.TraceWarning("System sound not found. ({0})", cSystemSound.strFileName);
+						} catch (Exception e) {
+							Trace.TraceWarning(e.ToString());
+							Trace.TraceWarning("Failed to load the system sound. ({0})", cSystemSound.strFileName);
+						}
+					}
+				}
+			} catch (InvalidOperationException) {
+				// ignore this elements
+			}
+			// Boot loading bar: modules 0-60%, then system sounds 60-66%, then textures 66-100%.
+			CLoadingProgress.ReportSegment(0.60f, 0.66f, i + 1, count);
+		}
+	}
+
+
+	/// <summary>
+	/// Skinの一覧を再取得する。
+	/// System/*****/Graphics (やSounds/) というフォルダ構成を想定している。
+	/// もし再取得の結果、現在使用中のSkinのパス(strSystemSkinSubfloderFullName)が消えていた場合は、
+	/// 以下の優先順位で存在確認の上strSystemSkinSubfolderFullNameを再設定する。
+	/// 1. System/Default/
+	/// 2. System/*****/ で最初にenumerateされたもの
+	/// Skins older than MinimumSkinVersion are not valid; with no valid skin it throws.
+	/// </summary>
+	public void ReloadSkinPaths() {
+		#region [ Enumerate System ]
+		string resolvedSkinRoot = OpenTaiko.ResolveAssetPath(strSystemSkinRoot);
+		if (!Directory.Exists(resolvedSkinRoot))
+			throw new DirectoryNotFoundException("OpenTaiko could not find the System folder, which contains the skin(s) needed to load the game.");
+
+		string[] tempSkinSubfolders = OpenTaiko.GetMergedDirectories(strSystemSkinRoot, "*");
+
+		if (tempSkinSubfolders.Length == 0)
+			throw new DirectoryNotFoundException("OpenTaiko found the System folder, but could not find any skin(s) to load.");
+
+		strSystemSkinSubfolders = new string[tempSkinSubfolders.Length];
+		int size = 0;
+		for (int i = 0; i < tempSkinSubfolders.Length; i++) {
+			#region [ 検出したフォルダがスキンフォルダかどうか確認する]
+			if (!bIsValid(tempSkinSubfolders[i]))
+				continue;
+			#endregion
+			#region [ スキンフォルダと確認できたものを、strSkinSubfoldersに入れる ]
+			// フォルダ名末尾に必ず{System.IO.Path.DirectorySeparatorChar}をつけておくこと。さもないとConfig読み出し側(必ず{System.IO.Path.DirectorySeparatorChar}をつける)とマッチできない
+			if (tempSkinSubfolders[i][tempSkinSubfolders[i].Length - 1] != System.IO.Path.DirectorySeparatorChar) {
+				tempSkinSubfolders[i] += System.IO.Path.DirectorySeparatorChar;
+			}
+			strSystemSkinSubfolders[size] = tempSkinSubfolders[i];
+			Trace.TraceInformation("SkinPath検出: {0}", strSystemSkinSubfolders[size]);
+			size++;
+			#endregion
+		}
+		Trace.TraceInformation("SkinPath入力: {0}", strSystemSkinSubfolderFullName);
+		Array.Resize(ref strSystemSkinSubfolders, size);
+		Array.Sort(strSystemSkinSubfolders);    // BinarySearch実行前にSortが必要
+		if (size == 0)
+			throw new DirectoryNotFoundException($"No skin made for OpenTaiko {MinimumSkinVersion} or newer was found in the System folder.");
+		#endregion
+
+		#region [ 現在のSkinパスがbox.defスキンをCONFIG指定していた場合のために、最初にこれが有効かチェックする。有効ならこれを使う。 ]
+		if (bIsValid(strSystemSkinSubfolderFullName) &&
+			Array.BinarySearch(strSystemSkinSubfolders, strSystemSkinSubfolderFullName,
+				StringComparer.InvariantCultureIgnoreCase) < 0) {
+			strBoxDefSkinSubfolders = new string[1] { strSystemSkinSubfolderFullName };
+			return;
+		}
+		#endregion
+
+		#region [ 次に、現在のSkinパスが存在するか調べる。あれば終了。]
+		if (Array.BinarySearch(strSystemSkinSubfolders, strSystemSkinSubfolderFullName,
+				StringComparer.InvariantCultureIgnoreCase) >= 0)
+			return;
+		#endregion
+		#region [ カレントのSkinパスが消滅しているので、以下で再設定する。]
+		/// The skin from Config.ini is missing or too old: like an unset one, it falls back to
+		/// 1. System/Default/
+		/// 2. the first valid skin enumerated in System/
+		#region [ System/Default/ があるなら、そこにカレントSkinパスを設定する]
+		string tempSkinPath_default = System.IO.Path.Combine(strSystemSkinRoot, "Default" + System.IO.Path.DirectorySeparatorChar);
+		if (Array.BinarySearch(strSystemSkinSubfolders, tempSkinPath_default,
+				StringComparer.InvariantCultureIgnoreCase) >= 0) {
+			strSystemSkinSubfolderFullName = tempSkinPath_default;
+			return;
+		}
+		#endregion
+		#region [ System/SkinFiles.*****/ で最初にenumerateされたものを、カレントSkinパスに再設定する ]
+		strSystemSkinSubfolderFullName = strSystemSkinSubfolders[0];
+		#endregion
+		#endregion
+	}
+
+	// メソッド
+
+	public static string Path(string strFileRelativePath) {
+		if (strBoxDefSkinSubfolderFullName == "" || !bUseBoxDefSkin) {
+			return System.IO.Path.Combine(strSystemSkinSubfolderFullName, strFileRelativePath);
+		} else {
+			return System.IO.Path.Combine(strBoxDefSkinSubfolderFullName, strFileRelativePath);
+		}
+	}
+
+	/// <summary>
+	/// フルパス名を与えると、スキン名として、ディレクトリ名末尾の要素を返す
+	/// 例: C:{System.IO.Path.DirectorySeparatorChar}foo{System.IO.Path.DirectorySeparatorChar}bar{System.IO.Path.DirectorySeparatorChar} なら、barを返す
+	/// </summary>
+	/// <param name="skinPathFullName">スキンが格納されたパス名(フルパス)</param>
+	/// <returns>スキン名</returns>
+	[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(skinPathFullName))]
+	public static string? GetSkinName(string skinPathFullName) {
+		if (skinPathFullName != null) {
+			if (skinPathFullName == "")     // 「box.defで未定義」用
+				skinPathFullName = strSystemSkinSubfolderFullName;
+			string[] tmp = skinPathFullName.Split(System.IO.Path.DirectorySeparatorChar);
+			return tmp[tmp.Length - 2];     // ディレクトリ名の最後から2番目の要素がスキン名(最後の要素はnull。元stringの末尾が{System.IO.Path.DirectorySeparatorChar}なので。)
+		}
+		return null;
+	}
+	public static string[] GetSkinName(string[] skinPathFullNames) {
+		string[] ret = new string[skinPathFullNames.Length];
+		for (int i = 0; i < skinPathFullNames.Length; i++) {
+			ret[i] = GetSkinName(skinPathFullNames[i]);
+		}
+		return ret;
+	}
+
+
+	public string? GetSkinSubfolderFullNameFromSkinName(string skinName) {
+		foreach (string s in strSystemSkinSubfolders) {
+			if (GetSkinName(s) == skinName)
+				return s;
+		}
+		foreach (string b in strBoxDefSkinSubfolders!) {
+			if (GetSkinName(b) == skinName)
+				return b;
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Returns whether the skin path contains valid skin.
+	/// (Requires compatible skin version and core stages)
+	/// </summary>
+	/// <param name="skinPathFullName">Full path to the skin to validate</param>
+	/// <returns>true if valid</returns>
+	public bool bIsValid(string skinPathFullName) {
+		Version? version = ReadSkinVersion(skinPathFullName);
+		if (version == null || version < MinimumSkinVersion) {
+			Trace.TraceInformation("Skin ignored, made for an older version ({0}): {1}", version?.ToString() ?? "no version", skinPathFullName);
+			return false;
+		}
+		string filePathTitle;
+		filePathTitle = System.IO.Path.Combine(skinPathFullName, @$"Graphics{System.IO.Path.DirectorySeparatorChar}1_Title{System.IO.Path.DirectorySeparatorChar}Background.png");
+		if (!File.Exists(filePathTitle))
+			Trace.TraceInformation("Warning: Skin lacks preview image: {0}", filePathTitle);
+		// the game enters these two stages at boot, so a skin without them cannot run
+		bool hasCoreStages = true;
+		foreach (string stage in LuaStageWrapper.CoreStages) {
+			string filePathStage = System.IO.Path.Combine(skinPathFullName, "Modules", "Stages", stage, "Script.lua");
+			if (!File.Exists(filePathStage)) {
+				Trace.TraceInformation("Skin ignored, lacks core stage: {0}", filePathStage);
+				hasCoreStages = false;
+			}
+		}
+		return hasCoreStages;
+	}
+
+	// skins made for an older game version are neither offered nor loaded
+	public static readonly Version MinimumSkinVersion = new Version(0, 7, 0, 0);
+
+	// the Version= of a skin's SkinConfig.ini, missing parts read as 0 (0.7 = 0.7.0.0); null when absent or unreadable
+	public static Version? ReadSkinVersion(string skinPathFullName) {
+		string file = System.IO.Path.Combine(skinPathFullName, "SkinConfig.ini");
+		if (!File.Exists(file))
+			return null;
+		Version? found = null;
+		try {
+			foreach (string line in File.ReadLines(file, Encoding.UTF8)) {
+				string[] kv = line.Split('=');
+				if (kv.Length != 2 || kv[0].Trim() != "Version")
+					continue;
+				var m = System.Text.RegularExpressions.Regex.Match(kv[1].Trim(), @"^\d+(\.\d+){0,3}");
+				if (!m.Success) {
+					found = null;
+					continue;
+				}
+				int[] p = m.Value.Split('.').Select(int.Parse).ToArray();
+				found = new Version(p[0], p.Length > 1 ? p[1] : 0, p.Length > 2 ? p[2] : 0, p.Length > 3 ? p[3] : 0);
+			}
+		} catch (Exception e) {
+			Trace.TraceWarning("Could not read the skin version of {0}: {1}", skinPathFullName, e.Message);
+			return null;
+		}
+		return found;
+	}
+
+
+	public void tRemoveMixerAll() {
+		for (int i = 0; i < this.listSystemSound.Count; ++i) { // concurrent
+			try {
+				var snd = this.listSystemSound.ElementAtOrDefault(i);
+				// a one-shot sound still playing (the loading jingle) is left to finish
+				if ((snd?.bLoadedSuccessfuly ?? false) && !(snd.bIsPlaying && !snd.bLoop)) {
+					snd.tStop();
+					snd.tRemoveMixer();
+				}
+			} catch (InvalidOperationException) {
+				// ignore this element
+			}
+		}
+
+		// the sounds the play itself makes are loaded and go back at once, so that their first play in a chart
+		// only seeks and starts
+		foreach (var snd in new[] { this.soundBalloon, this.soundKusudama, this.soundKusudamaMiss, this.soundBomb, this.soundTowerMiss, this.soundChangeSFX }) {
+			if (snd == null) continue;
+			if (snd.bNotLoadedYet) {
+				try {
+					snd.tLoading();
+				} catch (Exception e) {
+					Trace.TraceError(e.ToString());
+					snd.bNotLoadedYet = false;
+				}
+			}
+			if (snd.bLoadedSuccessfuly) snd.tAddMixer();
+		}
+	}
+
+	/// <summary>
+	/// 変数の初期化
+	/// </summary>
+	public void tSkinConfigInit() {
+		this.eDiffDispMode = EDifficultyDisplayType.ImageOnMTaiko;
+		this.bCurrentStageCountDisplay = false;
+	}
+
+	public void LoadSkinConfigFromFile(string path, ref string work) {
+		if (!File.Exists(Path(path))) return;
+		using (var streamReader = new StreamReader(Path(path), Encoding.GetEncoding(OpenTaiko.sEncType))) {
+			while (streamReader.Peek() > -1) // 一行ずつ読み込む。
+			{
+				var nowLine = streamReader.ReadLine()!;
+				if (nowLine.StartsWith("#include")) {
+					// #include hogehoge.iniにぶち当たった
+					var includePath = nowLine.Substring("#include ".Length).Trim();
+					LoadSkinConfigFromFile(includePath, ref work); // 再帰的に読み込む
+				} else {
+					work += nowLine + Environment.NewLine;
+				}
+			}
+		}
+	}
+
+	public void tReadSkinConfig() {
+		var str = "";
+		LoadSkinConfigFromFile(Path(@$"SkinConfig.ini"), ref str);
+		_fontFallbacksMain = new List<string>();
+		_fontFallbacksSub = null;
+		_fontKerning = true;
+		_fontPalt = false;
+		this.tLoadFromString(str);
+		CFontRenderer.SetFallbackFonts(CFontRenderer.FallbackList.Main, _fontFallbacksMain);
+		CFontRenderer.SetFallbackFonts(CFontRenderer.FallbackList.Sub, _fontFallbacksSub ?? _fontFallbacksMain);
+		CFontRenderer.SetShapingFeatures(_fontKerning, _fontPalt);
+
+	}
+
+	private void tLoadFromString(string strAllSettings)  // 2011.4.13 yyagi; refactored to make initial KeyConfig easier.
+	{
+		string[] delimiter = { "\n" };
+		string[] strSingleLine = strAllSettings.Split(delimiter, StringSplitOptions.RemoveEmptyEntries);
+		foreach (string s in strSingleLine) {
+			string str = s.Replace('\t', ' ').TrimStart(new char[] { '\t', ' ' });
+			if ((str.Length != 0) && (str[0] != ';')) {
+				try {
+					string strCommand;
+					string strParam;
+					string[] strArray = str.Split(new char[] { '=' });
+					if (strArray.Length == 2) {
+						strCommand = strArray[0].Trim();
+						strParam = strArray[1].Trim();
+
+						#region [Skin Settings]
+
+						void ParseInt32(Action<int> setValue) {
+							if (int.TryParse(strParam, out var unparsedValue)) {
+								setValue(unparsedValue);
+							} else {
+								Trace.TraceWarning($"SkinConfig value {strCommand} must be an integer. Current value: {strParam}");
+							}
+						}
+						switch (strCommand) {
+							case "Name": {
+									this.Skin_Name = strParam;
+									break;
+								}
+							case "Version": {
+									this.Skin_Version = strParam;
+									break;
+								}
+							case "DefaultLocale": {
+									this.Skin_DefaultLocale = strParam;
+									break;
+								}
+							case "Creator": {
+									this.Skin_Creator = strParam;
+									break;
+								}
+							case "Resolutions": {
+										// comma list of render-scale multipliers; each a decimal (e.g. 0.5) or an a/b
+										// fraction (e.g. 2/3), clamped to (0,1]. 1.0 is always present + first. (';' can't
+										// separate — it starts a comment line in SkinConfig.ini.)
+										var list = new List<(double val, string label)>();
+										foreach (var rawTok in strParam.Split(',')) {
+											var tok = rawTok.Trim();
+											if (tok.Length == 0) continue;
+											double v;
+											int slash = tok.IndexOf('/');
+											if (slash > 0) {
+												if (double.TryParse(tok.Substring(0, slash).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var num)
+													&& double.TryParse(tok.Substring(slash + 1).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var den)
+													&& den != 0.0) {
+													v = num / den;
+												} else continue;
+											} else if (!double.TryParse(tok, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) {
+												continue;
+											}
+											if (v > 0.0 && v <= 1.0 && !list.Any(e => Math.Abs(e.val - v) < 1e-6)) list.Add((v, tok));
+										}
+										if (!list.Any(e => Math.Abs(e.val - 1.0) < 1e-6)) list.Add((1.0, "1"));
+										list.Sort((a, b) => b.val.CompareTo(a.val));   // 1.0 first, descending
+										this.Resolutions = list;
+										break;
+									}
+								case "AIBattleCharacter": {
+										this.AIBattleCharacter = strParam;
+										break;
+									}
+								case "AIBattleNameplate": {
+										this.AIBattleNameplate = strParam;
+										break;
+									}
+								case "Resolution": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Resolution[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region [Background Scroll]
+
+							case "Background_Scroll_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Background_Scroll_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#endregion
+
+							#region [Taiko Mode]
+							//-----------------------------
+							case "ScrollFieldP1Y": {
+									this.nScrollFieldY[0] = CConversion.StringToInt(strParam, 192);
+									break;
+								}
+							case "ScrollFieldP2Y": {
+									this.nScrollFieldY[1] = CConversion.StringToInt(strParam, 192);
+									break;
+								}
+							case "SENotesP1Y": {
+									this.nSENotesY[0] = CConversion.StringToInt(strParam, this.nSENotesY[0]);
+									break;
+								}
+							case "SENotesP2Y": {
+									this.nSENotesY[1] = CConversion.StringToInt(strParam, this.nSENotesY[1]);
+									break;
+								}
+							case "JudgePointP1Y": {
+									this.nJudgePointY[0] = CConversion.StringToInt(strParam, this.nJudgePointY[0]);
+									break;
+								}
+							case "JudgePointP2Y": {
+									this.nJudgePointY[1] = CConversion.StringToInt(strParam, this.nJudgePointY[1]);
+									break;
+								}
+
+							case "DiffDispMode": {
+									this.eDiffDispMode = (EDifficultyDisplayType)CConversion.ParseIntInRange(strParam, 0, 2, (int)this.eDiffDispMode);
+									break;
+								}
+							case "NowStageDisp": {
+									this.bCurrentStageCountDisplay = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+
+							//-----------------------------
+							#endregion
+
+							#region [Result screen]
+							//-----------------------------
+							case "ResultPanelP1X": {
+									this.nResultPanelP1X = CConversion.StringToInt(strParam, 515);
+									break;
+								}
+							case "ResultPanelP1Y": {
+									this.nResultPanelP1Y = CConversion.StringToInt(strParam, 75);
+									break;
+								}
+							case "ResultPanelP2X": {
+									this.nResultPanelP2X = CConversion.StringToInt(strParam, 515);
+									break;
+								}
+							case "ResultPanelP2Y": {
+									this.nResultPanelP2Y = CConversion.StringToInt(strParam, 75);
+									break;
+								}
+							case "ResultScoreP1X": {
+									this.nResultScoreP1X = CConversion.StringToInt(strParam, 582);
+									break;
+								}
+							case "ResultScoreP1Y": {
+									this.nResultScoreP1Y = CConversion.StringToInt(strParam, 252);
+									break;
+								}
+							//-----------------------------
+							#endregion
+
+
+							#region 新・SkinConfig
+
+							#region Startup
+							case nameof(StartUp_LangSelect_FontSize): {
+									StartUp_LangSelect_FontSize = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Title
+							case nameof(Title_LoadingPinInstances): {
+									Title_LoadingPinInstances = int.Parse(strParam);
+									break;
+								}
+							case nameof(Title_LoadingPinFrameCount): {
+									Title_LoadingPinFrameCount = int.Parse(strParam);
+									break;
+								}
+							case nameof(Title_LoadingPinCycle): {
+									Title_LoadingPinCycle = int.Parse(strParam);
+									break;
+								}
+							case "Title_LoadingPinBase": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_LoadingPinBase[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_LoadingPinDiff": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_LoadingPinDiff[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Bar_Text_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_Entry_Bar_Text_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Bar_Text_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_Entry_Bar_Text_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Banapas_Load_Clear_Anime": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_Banapas_Load_Clear_Anime[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_Entry_Player_Select_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_Entry_Player_Select_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_0_Side": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[0][0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_0_Center": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[0][1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_1_Side": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[1][0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_1_Center": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[1][1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_2_Side": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[2][0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_Player_Select_Rect_2_Center": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_Entry_Player_Select_Rect[2][1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_Entry_NamePlate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_Entry_NamePlate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Title_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Title_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Title_Scale": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Title_Scale[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_Center_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_Center_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Rect_Up": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Center_Rect[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Rect_Down": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Center_Rect[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Rect_Center": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Center_Rect[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+
+
+
+							case "Title_ModeSelect_Bar_Overlay_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_Overlay_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Overlay_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Title_ModeSelect_Bar_Overlay_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Overlay_Rect_Up": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Overlay_Rect[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Overlay_Rect_Down": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Overlay_Rect[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Overlay_Rect_Center": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Title_ModeSelect_Bar_Overlay_Rect[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Move_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Move_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Overlay_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Overlay_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Overlay_Move_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Overlay_Move_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Chara_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Chara_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Chara_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Chara_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Chara_Move": {
+									Title_ModeSelect_Bar_Chara_Move = int.Parse(strParam);
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Title": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Center_Title[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Title_Move": {
+									Title_ModeSelect_Bar_Center_Title_Move = int.Parse(strParam);
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_Title_Move_X": {
+									Title_ModeSelect_Bar_Center_Title_Move_X = int.Parse(strParam);
+									break;
+								}
+							case "Title_ModeSelect_Bar_Center_BoxText": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Title_ModeSelect_Bar_Center_BoxText[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Title_VerticalText": {
+									Title_VerticalText = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "Title_VerticalBar": {
+									Title_VerticalBar = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							#endregion
+
+							#region Config
+							case "Config_Arrow_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Arrow_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Arrow_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Arrow_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Arrow_Focus_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Arrow_Focus_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Arrow_Focus_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Arrow_Focus_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Item_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < Math.Min(strSplit.Length, Config_Item_X.Length); i++) {
+										Config_Item_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Item_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < Math.Min(strSplit.Length, Config_Item_Y.Length); i++) {
+										Config_Item_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Item_Width": {
+									Config_Item_Width = int.Parse(strParam);
+									break;
+								}
+							case "Config_Item_Font_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Item_Font_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_Font_Scale": {
+									Config_Font_Scale = int.Parse(strParam);
+									break;
+								}
+							case "Config_Selected_Menu_Text_Grad_Color_1": {
+									Config_Selected_Menu_Text_Grad_Color_1 = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case "Config_Selected_Menu_Text_Grad_Color_2": {
+									Config_Selected_Menu_Text_Grad_Color_2 = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case "Config_Font_Scale_Description": {
+									Config_Font_Scale_Description = float.Parse(strParam);
+									break;
+								}
+							case "Config_ItemBox_Count": {
+									Config_ItemBox_Count = int.Parse(strParam);
+									break;
+								}
+							case "Config_ItemBox_X": {
+									Config_ItemBox_X = new int[Config_ItemBox_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < Config_ItemBox_Count; i++) {
+										Config_ItemBox_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_ItemBox_Y": {
+									Config_ItemBox_Y = new int[Config_ItemBox_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < Config_ItemBox_Count; i++) {
+										Config_ItemBox_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_ItemBox_Font_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_ItemBox_Font_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_ItemBox_ItemValue_Font_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_ItemBox_ItemValue_Font_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_ExplanationPanel": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_ExplanationPanel[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_SkinSample1": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_SkinSample1[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_KeyAssign": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_KeyAssign[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_KeyAssign_Menu_Highlight": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_KeyAssign_Menu_Highlight[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_KeyAssign_Font": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_KeyAssign_Font[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Config_KeyAssign_Move": {
+									Config_KeyAssign_Move = int.Parse(strParam);
+									break;
+								}
+							case nameof(Config_Calibration_Font_Scale): {
+									Config_Calibration_Font_Scale = int.Parse(strParam);
+									break;
+								}
+							case nameof(Config_Calibration_OffsetText): {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Calibration_OffsetText[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Config_Calibration_InfoText): {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Config_Calibration_InfoText[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Config_Calibration_Highlights): {
+									string[] strSplit = strParam.Split(',');
+									int recs = Math.Min(strSplit.Length, 12);
+									for (int i = 0; i + 3 < recs; i += 4) {
+										Config_Calibration_Highlights[i / 4] = new Rectangle(int.Parse(strSplit[i]), int.Parse(strSplit[i + 1]), int.Parse(strSplit[i + 2]), int.Parse(strSplit[i + 3]));
+									}
+									break;
+								}
+							#endregion
+
+							#region [Mod Icons]
+
+
+							/*
+                            * public int[] ModIcons_OffsetX = { 0, 30, 60, 90, 0, 30, 60, 90 };
+                                public int[] ModIcons_OffsetY = { 0, 0, 0, 0, 30, 30, 30, 30 };
+                                public int[] ModIcons_OffsetX_Menu = { 0, 30, 60, 90, 120, 150, 180, 210 };
+                                public int[] ModIcons_OffsetY_Menu = { 0, 0, 0, 0, 0, 0, 0, 0 };
+                            */
+
+							case "ModIcons_OffsetX": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										ModIcons_OffsetX[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "ModIcons_OffsetY": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										ModIcons_OffsetY[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "ModIcons_OffsetX_Menu": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										ModIcons_OffsetX_Menu[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "ModIcons_OffsetY_Menu": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										ModIcons_OffsetY_Menu[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#endregion
+
+							#region SongSelect
+							case "SongSelect_BoxExplanation_X": {
+									SongSelect_BoxExplanation_X = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_BoxExplanation_Y": {
+									SongSelect_BoxExplanation_Y = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_BoxExplanation_Interval": {
+									SongSelect_BoxExplanation_Interval = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Bar_Count": {
+									SongSelect_Bar_Count = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Bar_X": {
+									SongSelect_Bar_X = new int[SongSelect_Bar_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < SongSelect_Bar_Count; i++) {
+										SongSelect_Bar_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Y": {
+									SongSelect_Bar_Y = new int[SongSelect_Bar_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < SongSelect_Bar_Count; i++) {
+										SongSelect_Bar_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Anim_X": {
+									SongSelect_Bar_Anim_X = new int[SongSelect_Bar_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < SongSelect_Bar_Count; i++) {
+										SongSelect_Bar_Anim_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Anim_Y": {
+									SongSelect_Bar_Anim_Y = new int[SongSelect_Bar_Count];
+
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < SongSelect_Bar_Count; i++) {
+										SongSelect_Bar_Anim_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Scroll_Interval": {
+									SongSelect_Scroll_Interval = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanStatus_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_DanStatus_Offset_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanStatus_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_DanStatus_Offset_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_TowerStatus_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_TowerStatus_Offset_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_TowerStatus_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_TowerStatus_Offset_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_Offset_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_Offset_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_ScoreRank_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_ScoreRank_Offset_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_ScoreRank_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_ScoreRank_Offset_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_FavoriteStatus_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_FavoriteStatus_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Title_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_Title_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Box_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_Box_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_BackBox_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_BackBox_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_Random_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_Random_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bar_SubTitle_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_SubTitle_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+
+							case "SongSelect_BoxName_Scale": {
+									SongSelect_BoxName_Scale = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_MusicName_Scale": {
+									SongSelect_MusicName_Scale = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Subtitle_Scale": {
+									SongSelect_Subtitle_Scale = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_BoxText_Scale": {
+									SongSelect_BoxText_Scale = int.Parse(strParam);
+									break;
+								}
+
+							case "SongSelect_VerticalText": {
+									SongSelect_VerticalText = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+
+							case "SongSelect_Bar_Center_Move_X": {
+									SongSelect_Bar_Center_Move_X = int.Parse(strParam);
+									break;
+								}
+
+							case "SongSelect_Title_MaxSize": {
+									SongSelect_Title_MaxSize = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_SubTitle_MaxSize": {
+									SongSelect_SubTitle_MaxSize = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Maker_Show": {
+									SongSelect_Maker_Show = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_Shorten_Frame_Fade": {
+									SongSelect_Shorten_Frame_Fade = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_Bar_Select_Skip_Fade": {
+									SongSelect_Bar_Select_Skip_Fade = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_Maker": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Maker[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Maker_Size": {
+									SongSelect_Maker_Size = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Maker_MaxSize": {
+									SongSelect_Maker_MaxSize = int.Parse(strParam);
+									break;
+								}
+
+							case "SongSelect_Bar_Center_Move": {
+									SongSelect_Bar_Center_Move = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Bar_Select": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bar_Select[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Frame_Score_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Frame_Score_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Frame_Score_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Frame_Score_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Level_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Level_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Number_Tower": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Level_Number_Tower[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Tower_Side": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Tower_Side[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Level_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Level_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Level_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Level_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Box_Opening_Interval": {
+									SongSelect_Box_Opening_Interval = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Unlock_Conditions_Text": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Unlock_Conditions_Text[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Title": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Select_Title[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_SubTitle": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Select_SubTitle[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Box_Chara_Move": {
+									SongSelect_Box_Chara_Move = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Box_Chara_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Box_Chara_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Box_Chara_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Box_Chara_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Auto_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Auto_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Auto_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Auto_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_ModIcons_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_ModIcons_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_ModIcons_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_ModIcons_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Timer": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Timer[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Timer_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Timer_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bpm_Show": {
+									SongSelect_Bpm_Show = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_Bpm_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_Bpm_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bpm_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_Bpm_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Bpm_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Bpm_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BPM_Text_Show": {
+									SongSelect_BPM_Text_Show = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_BPM_Text": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_BPM_Text[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BPM_Text_Size": {
+									SongSelect_BPM_Text_Size = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_BPM_Text_MaxSize": {
+									SongSelect_BPM_Text_MaxSize = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Explicit": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Explicit[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Movie": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Movie[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_FloorNum_Show": {
+									SongSelect_FloorNum_Show = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_FloorNum_X": {
+									SongSelect_FloorNum_X = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_FloorNum_Y": {
+									SongSelect_FloorNum_Y = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_FloorNum_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_FloorNum_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Show": {
+									SongSelect_DanInfo_Show = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "SongSelect_DanInfo_Icon_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Icon_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Icon_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Icon_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Icon_Scale": {
+									SongSelect_DanInfo_Icon_Scale = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanInfo_Difficulty_Cymbol_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Difficulty_Cymbol_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Difficulty_Cymbol_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Difficulty_Cymbol_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Difficulty_Cymbol_Scale": {
+									SongSelect_DanInfo_Difficulty_Cymbol_Scale = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanInfo_Level_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Level_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Level_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Level_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Level_Number_Scale": {
+									SongSelect_DanInfo_Level_Number_Scale = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanInfo_Title_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Title_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Title_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Title_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Title_Size": {
+									SongSelect_DanInfo_Title_Size = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 6; i++) {
+										SongSelect_DanInfo_Exam_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 6; i++) {
+										SongSelect_DanInfo_Exam_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_Size": {
+									SongSelect_DanInfo_Exam_Size = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_Value_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										SongSelect_DanInfo_Exam_Value_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_Value_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 6; i++) {
+										SongSelect_DanInfo_Exam_Value_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_DanInfo_Exam_Value_Scale": {
+									SongSelect_DanInfo_Exam_Value_Scale = float.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Table_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Table_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Table_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Table_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_High_Score_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_High_Score_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_High_Score_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_High_Score_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_High_Score_Difficulty_Cymbol_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_High_Score_Difficulty_Cymbol_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_High_Score_Difficulty_Cymbol_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_High_Score_Difficulty_Cymbol_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_1P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_X[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_1P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_Y[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_2P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_X[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_2P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_Y[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_3P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_X[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_3P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_Y[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_4P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_X[3][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_4P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_Y[3][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_5P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_X[4][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_5P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 13; i++) {
+										SongSelect_BoardNumber_Y[4][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_BoardNumber_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_BoardNumber_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_SongNumber_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_SongNumber_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_SongNumber_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_SongNumber_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_SongNumber_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_SongNumber_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Search_Bar_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Search_Bar_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Search_Bar_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Search_Bar_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Level_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Level_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Colors": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Colors[i] = ColorTranslator.FromHtml(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Back": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Back[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Bar_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Branch_Text_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Branch_Text_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Branch_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Branch_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Bar_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Back_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Option_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Easy_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Normal_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[3][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Hard_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[4][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Oni_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[5][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_Edit_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Bar_Rect[6][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Star_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Star_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Star_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Star_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Star_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Star_Interval[i] = double.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									int max = Math.Min(strSplit.Length, 7);
+									for (int i = 0; i < max; i++) {
+										SongSelect_Difficulty_Number_X[i] = int.Parse(strSplit[i]);
+										if (i == 4) {
+											SongSelect_Difficulty_Number_X[5] = SongSelect_Difficulty_Number_X[i];
+											SongSelect_Difficulty_Number_X[6] = SongSelect_Difficulty_Number_X[i];
+										}
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									int max = Math.Min(strSplit.Length, 7);
+									for (int i = 0; i < max; i++) {
+										SongSelect_Difficulty_Number_Y[i] = int.Parse(strSplit[i]);
+										if (i == 4) {
+											SongSelect_Difficulty_Number_Y[5] = SongSelect_Difficulty_Number_Y[i];
+											SongSelect_Difficulty_Number_Y[6] = SongSelect_Difficulty_Number_Y[i];
+										}
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Crown_1P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Crown_X[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Crown_2P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Crown_X[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Crown_1P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Crown_Y[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Crown_2P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_Crown_Y[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_ScoreRank_1P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_ScoreRank_X[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_ScoreRank_2P_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_ScoreRank_X[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_ScoreRank_1P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_ScoreRank_Y[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_ScoreRank_2P_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										SongSelect_Difficulty_ScoreRank_Y[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Select_Bar_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Select_Bar_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Back_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Select_Bar_Back_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Back_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 7; i++) {
+										SongSelect_Difficulty_Select_Bar_Back_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Cursor_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Select_Bar_Rect[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Back1_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Select_Bar_Rect[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Back2_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										SongSelect_Difficulty_Select_Bar_Rect[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Anime": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Select_Bar_Anime[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_AnimeIn": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Select_Bar_AnimeIn[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Select_Bar_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Select_Bar_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Difficulty_Bar_ExExtra_AnimeDuration": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Difficulty_Bar_ExExtra_AnimeDuration[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Preimage": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Preimage[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Preimage_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Preimage_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_Select_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_Select_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_Font_Scale": {
+									SongSelect_Option_Font_Scale = int.Parse(strParam);
+									break;
+								}
+							case "SongSelect_Option_OptionType_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_OptionType_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_OptionType_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_OptionType_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_Value_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_Value_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_Value_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_Value_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_ModMults1_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_ModMults1_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_ModMults2_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_ModMults2_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_ModMults1_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_ModMults1_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongSelect_Option_ModMults2_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongSelect_Option_ModMults2_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(SongSelect_CorrectionX_Chara): {
+									SongSelect_CorrectionX_Chara = strParam.Split(',').ToArray();
+									break;
+								}
+							case nameof(SongSelect_CorrectionY_Chara): {
+									SongSelect_CorrectionY_Chara = strParam.Split(',').ToArray();
+									break;
+								}
+							case nameof(SongSelect_CorrectionX_Chara_Value): {
+									SongSelect_CorrectionX_Chara_Value = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongSelect_CorrectionY_Chara_Value): {
+									SongSelect_CorrectionY_Chara_Value = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongSelect_Rotate_Chara): {
+									SongSelect_Rotate_Chara = strParam.Split(',').ToArray();
+									break;
+								}
+							#endregion
+
+							#region DaniSelect
+							/*
+                            case "DaniSelect_Dan_Text_X":
+                            {
+                                string[] strSplit = strParam.Split(',');
+                                for (int i = 0; i < 4; i++)
+                                {
+                                    DaniSelect_Dan_Text_X[i] = int.Parse(strSplit[i]);
+                                }
+                            }
+                            case "DaniSelect_Dan_Text_Y":
+                            {
+                                string[] strSplit = strParam.Split(',');
+                                for (int i = 0; i < 4; i++)
+                                {
+                                    DaniSelect_Dan_Text_Y[i] = int.Parse(strSplit[i]);
+                                }
+                            }
+                            */
+							case "DaniSelect_DanSides_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_DanSides_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanSides_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_DanSides_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanPlate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_DanPlate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Rank": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Rank[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Bloc2": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Bloc2[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Text_Gauge": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Text_Gauge[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Value_Gauge": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Value_Gauge[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanIcon_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_DanIcon_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanIcon_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_DanIcon_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Title_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Title_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Title_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Title_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Difficulty_Cymbol_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Difficulty_Cymbol_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Difficulty_Cymbol_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Difficulty_Cymbol_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Level_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Level_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Level_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Level_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Level_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Level_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Soul_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Soul_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Soul_Number_Text_Width": {
+									DaniSelect_Soul_Number_Text_Width = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_Exam_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Exam_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Number_Text_Width": {
+									DaniSelect_Exam_Number_Text_Width = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_Font_DanFolder_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Font_DanFolder_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_FolderText_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										DaniSelect_FolderText_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_FolderText_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										DaniSelect_FolderText_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Font_DanSong_Size": {
+									DaniSelect_Font_DanSong_Size = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_Font_Exam_Size": {
+									DaniSelect_Font_Exam_Size = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_Exam_Bloc_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Bloc_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Bloc_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Bloc_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_X_Ex": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_X_Ex[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Y_Ex": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Y_Ex[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Exam_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Title_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Title_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Exam_Title_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Exam_Title_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Challenge_Select_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Challenge_Select_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Challenge_Select_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										DaniSelect_Challenge_Select_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Challenge_Select_Rect_Option": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										DaniSelect_Challenge_Select_Rect[0][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Challenge_Select_Rect_Start": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										DaniSelect_Challenge_Select_Rect[1][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Challenge_Select_Rect_Back": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										DaniSelect_Challenge_Select_Rect[2][i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Plate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Plate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Plate_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Plate_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Plate_Center_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Plate_Center_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_Plate_Title_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_Plate_Title_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanIconTitle_Size": {
+									DaniSelect_DanIconTitle_Size = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_DanIconTitle_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_DanIconTitle_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "DaniSelect_DanIcon_Color": {
+									string[] strSplit = strParam.Split(',');
+									DaniSelect_DanIcon_Color = new Color[strSplit.Length];
+									for (int i = 0; i < strSplit.Length; i++) {
+										DaniSelect_DanIcon_Color[i] = ColorTranslator.FromHtml(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region SongLoading
+							case nameof(SongLoading_Plate_X): {
+									SongLoading_Plate_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Plate_Y): {
+									SongLoading_Plate_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_X): {
+									SongLoading_Title_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_Y): {
+									SongLoading_Title_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_MaxSize): {
+									SongLoading_Title_MaxSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_X): {
+									SongLoading_SubTitle_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_Y): {
+									SongLoading_SubTitle_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_MaxSize): {
+									SongLoading_SubTitle_MaxSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Plate_X_AI): {
+									SongLoading_Plate_X_AI = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Plate_Y_AI): {
+									SongLoading_Plate_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_X_AI): {
+									SongLoading_Title_X_AI = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_Y_AI): {
+									SongLoading_Title_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_X_AI): {
+									SongLoading_SubTitle_X_AI = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_Y_AI): {
+									SongLoading_SubTitle_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case "SongLoading_Fade_AI_Anime_Ring": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongLoading_Fade_AI_Anime_Ring[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongLoading_Fade_AI_Anime_LoadBar": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongLoading_Fade_AI_Anime_LoadBar[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "SongLoading_DanPlate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongLoading_DanPlate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(SongLoading_Title_FontSize): {
+									if (int.Parse(strParam) > 0)
+										SongLoading_Title_FontSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_FontSize): {
+									if (int.Parse(strParam) > 0)
+										SongLoading_SubTitle_FontSize = int.Parse(strParam);
+									break;
+								}
+							case "SongLoading_Chara_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										SongLoading_Chara_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(SongLoading_Plate_ReferencePoint): {
+									SongLoading_Plate_ReferencePoint = (ReferencePoint)int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_ReferencePoint): {
+									SongLoading_Title_ReferencePoint = (ReferencePoint)int.Parse(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_ReferencePoint): {
+									SongLoading_SubTitle_ReferencePoint = (ReferencePoint)int.Parse(strParam);
+									break;
+								}
+
+							case nameof(SongLoading_Title_ForeColor): {
+									SongLoading_Title_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(SongLoading_Title_BackColor): {
+									SongLoading_Title_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_ForeColor): {
+									SongLoading_SubTitle_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(SongLoading_SubTitle_BackColor): {
+									SongLoading_SubTitle_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(SongLoading_Plate_ScreenBlend): {
+									SongLoading_Plate_ScreenBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(DaniSelect_DanPlateTitle_Size): {
+									DaniSelect_DanPlateTitle_Size = int.Parse(strParam);
+									break;
+								}
+							case "DaniSelect_DanPlateTitle_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										DaniSelect_DanPlateTitle_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region Game
+							case "Game_Notes_Anime": {
+									Game_Notes_Anime = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "Game_ScrollField_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nScrollFieldX[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScrollField_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nScrollFieldY[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScrollField_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nScrollField_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScrollField_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nScrollField_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_SENotes_Offset_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nSENotesX[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_SENotes_Offset_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nSENotesY[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_SENotes_Offset_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nSENotes_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_SENotes_Offset_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										nSENotes_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Notes_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_SENote_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_SENote_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Notes_Interval): {
+									Game_Notes_Interval = int.Parse(strParam);
+									break;
+								}
+							case "Game_Notes_Arm_Offset_Left_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Arm_Offset_Left_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Notes_Arm_Offset_Right_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Arm_Offset_Right_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Notes_Arm_Offset_Left_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Arm_Offset_Left_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Notes_Arm_Offset_Right_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Arm_Offset_Right_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Notes_Arm_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Notes_Arm_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScoreRank_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_ScoreRank_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScoreRank_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_ScoreRank_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScoreRank_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_ScoreRank_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_StageText": {
+									Game_StageText = strParam;
+									break;
+								}
+							case nameof(Game_RollColorMode): {
+									Game_RollColorMode = (RollColorMode)int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_JudgeFrame_AddBlend): {
+									Game_JudgeFrame_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+
+
+							case "Game_Judge_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_UIMove_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_UIMove_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_UIMove_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_UIMove_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScoreRank_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_ScoreRank_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_ScoreRank_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_ScoreRank_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#region CourseSymbol
+							case "Game_CourseSymbol_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_Back_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_Back_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_Back_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_CourseSymbol_Back_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_Rect_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_CourseSymbol_Back_Rect_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_CourseSymbol_Back_Rect_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_CourseSymbol_Back_Rect_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region PanelFont
+							case nameof(Game_MusicName_X): {
+									Game_MusicName_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_MusicName_Y): {
+									Game_MusicName_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_MusicName_FontSize): {
+									if (int.Parse(strParam) > 0)
+										Game_MusicName_FontSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_MusicName_MaxWidth): {
+									Game_MusicName_MaxWidth = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_MusicName_ReferencePoint): {
+									Game_MusicName_ReferencePoint = (ReferencePoint)int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Genre_X): {
+									Game_Genre_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Genre_Y): {
+									Game_Genre_Y = int.Parse(strParam);
+									break;
+								}
+							case "Game_GenreText_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_GenreText_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_GenreText_FontSize): {
+									Game_GenreText_FontSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_X): {
+									Game_Lyric_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_Y): {
+									Game_Lyric_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_FontName): {
+									strParam = strParam.Replace('/', System.IO.Path.DirectorySeparatorChar);
+									strParam = strParam.Replace('\\', System.IO.Path.DirectorySeparatorChar);
+									if (HPrivateFastFont.FontExists(strParam)) Game_Lyric_FontName = strParam;
+									strParam = Path(strParam);
+									if (HPrivateFastFont.FontExists(strParam)) Game_Lyric_FontName = strParam;
+									break;
+								}
+							case nameof(Game_Lyric_FontSize): {
+									if (int.Parse(strParam) > 0)
+										Game_Lyric_FontSize = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_VTTRubyOffset): {
+									Game_Lyric_VTTRubyOffset = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_VTTForeColor): {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										Game_Lyric_VTTForeColor[i] = ColorTranslator.FromHtml(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Lyric_VTTBackColor): {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 8; i++) {
+										Game_Lyric_VTTBackColor[i] = ColorTranslator.FromHtml(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Lyric_ReferencePoint): {
+									Game_Lyric_ReferencePoint = (ReferencePoint)int.Parse(strParam);
+									break;
+								}
+
+							case nameof(Game_MusicName_ForeColor): {
+									Game_MusicName_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_StageText_ForeColor): {
+									Game_StageText_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_ForeColor): {
+									Game_Lyric_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_MusicName_BackColor): {
+									Game_MusicName_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_StageText_BackColor): {
+									Game_StageText_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_Lyric_BackColor): {
+									Game_Lyric_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case "Game_Judge_Meter": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_Perfect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_Perfect[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_Good": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_Good[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_Miss": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_Miss[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_Roll": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_Roll[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_HitRate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_HitRate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_PerfectRate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_PerfectRate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_GoodRate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_GoodRate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Judge_Meter_MissRate": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Judge_Meter_MissRate[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							// Chara read
+							#region Chara
+							case "Game_Chara_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Scale": {
+									Game_Chara_Scale = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_Scale_4P": {
+									Game_Chara_Scale_4P = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_Scale_5P": {
+									Game_Chara_Scale_5P = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_Scale_AI": {
+									Game_Chara_Scale_AI = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_Balloon_Scale": {
+									Game_Chara_Balloon_Scale = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_Kusudama_Scale": {
+									Game_Chara_Kusudama_Scale = float.Parse(strParam);
+									break;
+								}
+							case "Game_Chara_AI_X":
+							case "Game_Chara_X_AI": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_AI_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_AI_Y":
+							case "Game_Chara_Y_AI": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_AI_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Balloon_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_Balloon_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Balloon_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_Balloon_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Balloon_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_Balloon_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Balloon_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Chara_Balloon_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Kusudama_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Game_Chara_Kusudama_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Chara_Kusudama_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Game_Chara_Kusudama_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region Mob
+							case "Game_Mob_Beat": {
+									ParseInt32(value => Game_Mob_Beat = value);
+									break;
+								}
+							case "Game_Mob_Ptn_Beat": {
+									ParseInt32(value => Game_Mob_Ptn_Beat = value);
+									break;
+								}
+							#endregion
+
+							#region Score
+							case "Game_Score_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_Add_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_Add_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_Add_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_Add_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_AddBonus_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_AddBonus_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_AddBonus_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Score_AddBonus_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Score_Padding": {
+									ParseInt32(value => Game_Score_Padding = value);
+									break;
+								}
+							case "Game_Score_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+
+							case "Game_Score_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_Add_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_Add_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_Add_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_Add_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_AddBonus_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_AddBonus_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Score_AddBonus_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Score_AddBonus_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#endregion
+
+							#region Taiko
+							case "Game_Taiko_Background_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Background_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Background_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Background_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_ModIcons_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_ModIcons_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_ModIcons_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_ModIcons_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_NamePlate_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_NamePlate_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_NamePlate_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_NamePlate_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Taiko_PlayerNumber_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_PlayerNumber_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Taiko_PlayerNumber_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_PlayerNumber_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Taiko_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_VisibleExPlayerCount": {
+									Game_Taiko_VisibleExPlayerCount = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "Game_Taiko_Combo_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex4_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex4_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex4_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex4_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Padding": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Game_Taiko_Combo_Padding[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Size_Ex": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Size_Ex[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Scale": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 3; i++) {
+										Game_Taiko_Combo_Scale[i] = float.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Text_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Text_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Text_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Text_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Text_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Text_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Taiko_Combo_Ex_IsJumping): {
+									Game_Taiko_Combo_Ex_IsJumping = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "Game_Taiko_LevelChange_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_LevelChange_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_LevelChange_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_LevelChange_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Frame_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Frame_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Frame_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Frame_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+
+							case "Game_Taiko_Background_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Background_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Background_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Background_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_ModIcons_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_ModIcons_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_ModIcons_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_ModIcons_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_NamePlate_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_NamePlate_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_NamePlate_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_NamePlate_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_PlayerNumber_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_PlayerNumber_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_PlayerNumber_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_PlayerNumber_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex4_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex4_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Ex4_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Ex4_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Text_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Text_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Combo_Text_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Combo_Text_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Frame_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Frame_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Taiko_Frame_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Taiko_Frame_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region Gauge
+							case "Game_Gauge_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_X_AI": {
+									Game_Gauge_X_AI = int.Parse(strParam);
+									break;
+								}
+							case "Game_Gauge_Y_AI": {
+									Game_Gauge_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case "Game_Gauge_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_Gauge_Rect[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_ClearText_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_ClearText_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_ClearText_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_ClearText_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_ClearText_X_AI": {
+									Game_Gauge_ClearText_X_AI = int.Parse(strParam);
+									break;
+								}
+							case "Game_Gauge_ClearText_Y_AI": {
+									Game_Gauge_ClearText_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case "Game_Gauge_ClearText_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_Gauge_ClearText_Rect[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_ClearText_Clear_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_Gauge_ClearText_Clear_Rect[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_X_AI": {
+									Gauge_Soul_X_AI = int.Parse(strParam);
+									break;
+								}
+							case "Gauge_Soul_Y_AI": {
+									Gauge_Soul_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case "Gauge_Soul_Fire_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_Fire_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_Fire_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_Fire_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_Fire_X_AI": {
+									Gauge_Soul_Fire_X_AI = int.Parse(strParam);
+									break;
+								}
+							case "Gauge_Soul_Fire_Y_AI": {
+									Gauge_Soul_Fire_Y_AI = int.Parse(strParam);
+									break;
+								}
+							case "Game_Gauge_Rainbow_Timer": {
+									if (int.Parse(strParam) != 0) {
+										Game_Gauge_Rainbow_Timer = int.Parse(strParam);
+									}
+									break;
+								}
+
+
+							case "Game_Gauge_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Gauge_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Gauge_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_Fire_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_Fire_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Gauge_Soul_Fire_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Gauge_Soul_Fire_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region Balloon
+							case "Game_Balloon_Combo_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_Ex_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_Ex_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_Ex_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_Ex_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Text_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Text_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Text_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Text_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Text_Ex_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Text_Ex_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Text_Ex_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Combo_Text_Ex_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Combo_Text_Rect": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Game_Balloon_Combo_Text_Rect[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+
+							case "Game_Balloon_Balloon_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Frame_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_Frame_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Frame_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_Frame_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Balloon_Balloon_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Balloon_Roll_Frame_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Roll_Frame_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Roll_Frame_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Roll_Frame_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Roll_Number_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Roll_Number_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Roll_Number_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Roll_Number_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Number_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Number_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Roll_Number_Scale": {
+									ParseInt32(value => Game_Balloon_Roll_Number_Scale = value);
+									break;
+								}
+							case "Game_Balloon_Balloon_Number_Scale": {
+									ParseInt32(value => Game_Balloon_Balloon_Number_Scale = value);
+									break;
+								}
+							case "Game_Kusudama_Number_X": {
+									ParseInt32(value => Game_Kusudama_Number_X = value);
+									break;
+								}
+							case "Game_Kusudama_Number_Y": {
+									ParseInt32(value => Game_Kusudama_Number_Y = value);
+									break;
+								}
+
+
+							case "Game_Balloon_Balloon_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Frame_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_Frame_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Frame_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_Frame_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Number_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_Number_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Balloon_Balloon_Number_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Balloon_Balloon_Number_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#endregion
+
+							#region Effects
+							case nameof(Game_Effect_Roll_StartPoint_X): {
+									Game_Effect_Roll_StartPoint_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_StartPoint_Y): {
+									Game_Effect_Roll_StartPoint_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_StartPoint_1P_X): {
+									Game_Effect_Roll_StartPoint_1P_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_StartPoint_1P_Y): {
+									Game_Effect_Roll_StartPoint_1P_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_StartPoint_2P_X): {
+									Game_Effect_Roll_StartPoint_2P_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_StartPoint_2P_Y): {
+									Game_Effect_Roll_StartPoint_2P_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_X): {
+									Game_Effect_Roll_Speed_X = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_Y): {
+									Game_Effect_Roll_Speed_Y = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_1P_X): {
+									Game_Effect_Roll_Speed_1P_X = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_1P_Y): {
+									Game_Effect_Roll_Speed_1P_Y = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_2P_X): {
+									Game_Effect_Roll_Speed_2P_X = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_Roll_Speed_2P_Y): {
+									Game_Effect_Roll_Speed_2P_Y = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_NotesFlash): {
+									Game_Effect_NotesFlash = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_NotesFlash_Timer): {
+									Game_Effect_NotesFlash_Timer = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash): {
+									Game_Effect_GoGoSplash = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash_X): {
+									Game_Effect_GoGoSplash_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash_Y): {
+									Game_Effect_GoGoSplash_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash_Rotate): {
+									Game_Effect_GoGoSplash_Rotate = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash_Timer): {
+									Game_Effect_GoGoSplash_Timer = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_StartPoint_X): {
+									Game_Effect_FlyingNotes_StartPoint_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_StartPoint_Y): {
+									Game_Effect_FlyingNotes_StartPoint_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_EndPoint_X): {
+									Game_Effect_FlyingNotes_EndPoint_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_EndPoint_Y): {
+									Game_Effect_FlyingNotes_EndPoint_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_EndPoint_X_AI): {
+									Game_Effect_FlyingNotes_EndPoint_X_AI = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_EndPoint_Y_AI): {
+									Game_Effect_FlyingNotes_EndPoint_Y_AI = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_Sine): {
+									Game_Effect_FlyingNotes_Sine = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_IsUsingEasing): {
+									Game_Effect_FlyingNotes_IsUsingEasing = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_FlyingNotes_Timer): {
+									Game_Effect_FlyingNotes_Timer = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Effect_FireWorks): {
+									Game_Effect_FireWorks = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Effect_FireWorks_Timer): {
+									Game_Effect_FireWorks_Timer = int.Parse(strParam);
+									break;
+								}
+							case "Game_Effect_Rainbow_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Effect_Rainbow_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effect_Rainbow_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										this.Game_Effect_Rainbow_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Effect_Rainbow_Timer): {
+									Game_Effect_Rainbow_Timer = int.Parse(strParam);
+									break;
+								}
+							case "Game_Effects_Hit_Explosion_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effects_Hit_Explosion_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effects_Hit_Explosion_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effects_Hit_Explosion_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Effect_HitExplosion_AddBlend): {
+									Game_Effect_HitExplosion_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_HitExplosionBig_AddBlend): {
+									Game_Effect_HitExplosionBig_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case "Game_Effect_Fire_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effect_Fire_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effect_Fire_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effect_Fire_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Effect_FireWorks_AddBlend): {
+									Game_Effect_FireWorks_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_Fire_AddBlend): {
+									Game_Effect_Fire_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_GoGoSplash_AddBlend): {
+									Game_Effect_GoGoSplash_AddBlend = CConversion.bONorOFF(strParam[0]);
+									break;
+								}
+							case nameof(Game_Effect_FireWorks_Timing): {
+									Game_Effect_FireWorks_Timing = int.Parse(strParam);
+									break;
+								}
+
+
+							case "Game_Effects_Hit_Explosion_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effects_Hit_Explosion_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effects_Hit_Explosion_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effects_Hit_Explosion_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effect_Fire_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effect_Fire_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Effect_Fire_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Effect_Fire_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							#endregion
+
+							#region Lane
+
+							case "Game_Lane_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Lane_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Lane_Sub_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_Sub_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Lane_Sub_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_Sub_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+
+							case "Game_Lane_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Lane_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Lane_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region Runner
+							#endregion
+
+							#region Dan_C
+							case nameof(Game_DanC_Title_ForeColor): {
+									Game_DanC_Title_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_DanC_Title_BackColor): {
+									Game_DanC_Title_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_DanC_SubTitle_ForeColor): {
+									Game_DanC_SubTitle_ForeColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_DanC_SubTitle_BackColor): {
+									Game_DanC_SubTitle_BackColor = ColorTranslator.FromHtml(strParam);
+									break;
+								}
+							case nameof(Game_DanC_X): {
+									Game_DanC_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Y): {
+									Game_DanC_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Base_Offset_X): {
+									Game_DanC_Base_Offset_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Base_Offset_Y): {
+									Game_DanC_Base_Offset_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_SmallBase_Offset_X): {
+									Game_DanC_SmallBase_Offset_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_SmallBase_Offset_Y): {
+									Game_DanC_SmallBase_Offset_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Size): {
+									Game_DanC_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Padding): {
+									ParseInt32(value => Game_DanC_Padding = value);
+									break;
+								}
+
+							case nameof(Game_DanC_Offset): {
+									Game_DanC_Offset = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Number_Size): {
+									Game_DanC_Number_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Small_Number_Size): {
+									Game_DanC_Small_Number_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_MiniNumber_Size): {
+									Game_DanC_MiniNumber_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Number_Padding): {
+									ParseInt32(value => Game_DanC_Number_Padding = value);
+									break;
+								}
+
+							case nameof(Game_DanC_Number_Small_Scale): {
+									Game_DanC_Number_Small_Scale = float.Parse(strParam);
+									break;
+								}
+
+							case nameof(Game_DanC_Number_Small_Padding): {
+									ParseInt32(value => Game_DanC_Number_Small_Padding = value);
+									break;
+								}
+
+							case nameof(Game_DanC_Number_XY): {
+									Game_DanC_Number_XY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Number_Small_Number_Offset): {
+									Game_DanC_Number_Small_Number_Offset = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_ExamType_Size): {
+									Game_DanC_ExamType_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_ExamRange_Size): {
+									Game_DanC_ExamRange_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_ExamRange_Padding): {
+									ParseInt32(value => Game_DanC_ExamRange_Padding = value);
+									break;
+								}
+
+							case nameof(Game_DanC_Percent_Hit_Score_Padding): {
+									Game_DanC_Percent_Hit_Score_Padding = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_ExamUnit_Size): {
+									Game_DanC_ExamUnit_Size = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Exam_Offset): {
+									Game_DanC_Exam_Offset = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Dan_Plate): {
+									Game_DanC_Dan_Plate = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_DanIcon_Offset): {
+									Game_DanC_DanIcon_Offset = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_DanIcon_Offset_Mini): {
+									Game_DanC_DanIcon_Offset_Mini = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Title_X): {
+									Game_DanC_Title_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_Title_Y): {
+									Game_DanC_Title_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_DanC_SubTitle): {
+									Game_DanC_SubTitle = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+
+							case nameof(Game_DanC_Title_Size): {
+									ParseInt32(value => Game_DanC_Title_Size = value);
+									break;
+								}
+							case nameof(Game_DanC_SubTitle_Size): {
+									ParseInt32(value => Game_DanC_SubTitle_Size = value);
+									break;
+								}
+							case nameof(Game_DanC_ExamFont_Size): {
+									ParseInt32(value => Game_DanC_ExamFont_Size = value);
+									break;
+								}
+							case nameof(Game_DanC_Title_MaxWidth): {
+									ParseInt32(value => Game_DanC_Title_MaxWidth = value);
+									break;
+								}
+							case nameof(Game_DanC_SubTitle_MaxWidth): {
+									ParseInt32(value => Game_DanC_SubTitle_MaxWidth = value);
+									break;
+								}
+
+							#endregion
+
+							#region PuchiChara
+							case nameof(Game_PuchiChara_X): {
+									Game_PuchiChara_X = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_Y): {
+									Game_PuchiChara_Y = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_4P): {
+									Game_PuchiChara_4P = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_5P): {
+									Game_PuchiChara_5P = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_BalloonX): {
+									Game_PuchiChara_BalloonX = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_BalloonY): {
+									Game_PuchiChara_BalloonY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_KusudamaX): {
+									Game_PuchiChara_KusudamaX = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_KusudamaY): {
+									Game_PuchiChara_KusudamaY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_Scale): {
+									Game_PuchiChara_Scale = strParam.Split(',').Select(float.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara): {
+									Game_PuchiChara = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_PuchiChara_Sine): {
+									ParseInt32(value => Game_PuchiChara_Sine = value);
+									break;
+								}
+							case nameof(Game_PuchiChara_Timer): {
+									ParseInt32(value => Game_PuchiChara_Timer = value);
+									break;
+								}
+							case nameof(Game_PuchiChara_SineTimer): {
+									Game_PuchiChara_SineTimer = double.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Training
+							case "Game_Training_DownBG": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Training_DownBG[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Training_BigTaiko": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Training_BigTaiko[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Training_Speed_Measure": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Training_Speed_Measure[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case nameof(Game_Training_ScrollTime): {
+									Game_Training_ScrollTime = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Training_ProgressBar_XY): {
+									Game_Training_ProgressBar_XY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Training_GoGoPoint_Y): {
+									Game_Training_GoGoPoint_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Training_JumpPoint_Y): {
+									Game_Training_JumpPoint_Y = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Training_MaxMeasureCount_XY): {
+									Game_Training_MaxMeasureCount_XY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Training_CurrentMeasureCount_XY): {
+									Game_Training_CurrentMeasureCount_XY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Training_SpeedDisplay_XY): {
+									Game_Training_SpeedDisplay_XY = strParam.Split(',').Select(int.Parse).ToArray();
+									break;
+								}
+							case nameof(Game_Training_SmallNumber_Width): {
+									Game_Training_SmallNumber_Width = int.Parse(strParam);
+									break;
+								}
+							case nameof(Game_Training_BigNumber_Width): {
+									Game_Training_BigNumber_Width = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Tower
+							case "Game_Tower_Sky_Gradient": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Tower_Sky_Gradient[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Tower_Sky_Gradient_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Tower_Sky_Gradient_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Tower_Don": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Tower_Don[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Tower_Don_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Tower_Don_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_Tower_Miss": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_Tower_Miss[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region AIBattle
+							case "Game_AIBattle_CharaMove": {
+									Game_AIBattle_CharaMove = int.Parse(strParam);
+									break;
+								}
+							case "Game_AIBattle_SectionTime_Panel": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_SectionTime_Panel[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_SectionTime_Bar": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_SectionTime_Bar[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch_Base": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch_Base[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch_Anime": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch_Anime[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch_Anime_Size": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch_Anime_Size[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Batch_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Batch_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Meter_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Meter_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Meter_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Meter_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Perfect_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Perfect_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Perfect_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Perfect_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Good_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Good_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Good_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Good_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Miss_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Miss_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Miss_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Miss_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Roll_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Roll_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Roll_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Roll_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Game_AIBattle_Judge_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Game_AIBattle_Judge_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#endregion
+
+							#region Result
+							case "Result_Number_Interval": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Result_Number_Interval[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+
+							#region OnlineLounge
+							case "OnlineLounge_Side_Menu": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Side_Menu[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Side_Menu_Text_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Side_Menu_Text_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Side_Menu_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Side_Menu_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Song": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Song[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Song_Title_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Song_Title_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Song_SubTitle_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Song_SubTitle_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Song_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Song_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Context_Charter": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Context_Charter[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Context_Genre": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Context_Genre[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Context_Couse_Symbol": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Context_Couse_Symbol[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Context_Level": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Context_Level[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Context_Couse_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Context_Couse_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Downloading": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										OnlineLounge_Downloading[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "OnlineLounge_Font_OLFont": {
+									OnlineLounge_Font_OLFont = int.Parse(strParam);
+									break;
+								}
+							case "OnlineLounge_Font_OLFontLarge": {
+									OnlineLounge_Font_OLFontLarge = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Exit
+							case "Exit_Duration": {
+									Exit_Duration = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Font
+							case nameof(Font_Edge_Ratio): //Config画面や簡易メニューのフォントについて(rhimm)
+							{
+									if (int.Parse(strParam) > 0)
+										Font_Edge_Ratio = int.Parse(strParam);
+									break;
+								}
+							case nameof(Font_Edge_Ratio_Vertical): //TITLEやSUBTITLEなど、縦に書かれることのあるフォントについて(rhimm)
+							{
+									if (int.Parse(strParam) > 0)
+										Font_Edge_Ratio_Vertical = int.Parse(strParam);
+									break;
+								}
+							case nameof(Text_Correction_X): {
+									Text_Correction_X = int.Parse(strParam);
+									break;
+								}
+							case nameof(Text_Correction_Y): {
+									Text_Correction_Y = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region PopupMenu
+							case "PopupMenu_Menu_Title": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_Menu_Title[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_Title": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_Title[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_Menu_Highlight": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_Menu_Highlight[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_MenuItem_Name": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_MenuItem_Name[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_MenuItem_Value": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_MenuItem_Value[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										PopupMenu_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "PopupMenu_Font_Size": {
+									PopupMenu_Font_Size = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region NamePlate
+							case "NamePlate_Title_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										NamePlate_Title_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "NamePlate_Dan_Offset": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										NamePlate_Dan_Offset[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "NamePlate_Name_Offset_Normal": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										NamePlate_Name_Offset_Normal[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "NamePlate_Name_Offset_WithTitle": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										NamePlate_Name_Offset_WithTitle[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "NamePlate_Name_Offset_Full": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										NamePlate_Name_Offset_Full[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "NamePlate_Name_Width_Normal": {
+									NamePlate_Name_Width_Normal = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Name_Width_Full": {
+									NamePlate_Name_Width_Full = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Title_Width": {
+									NamePlate_Title_Width = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Dan_Width": {
+									NamePlate_Dan_Width = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Font_Name_Size_Normal": {
+									NamePlate_Font_Name_Size_Normal = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Font_Name_Size_WithTitle": {
+									NamePlate_Font_Name_Size_WithTitle = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Font_Title_Size": {
+									NamePlate_Font_Title_Size = int.Parse(strParam);
+									break;
+								}
+							case "NamePlate_Font_Dan_Size": {
+									NamePlate_Font_Dan_Size = int.Parse(strParam);
+									break;
+								}
+							#endregion
+
+							#region Modal
+							case "Modal_Title_Full": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Title_Full[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Title_Half_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Title_Half_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Title_Half_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Title_Half_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Full": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Full[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Full_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Full_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_X": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Half_X[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Y": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Half_Y[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Move": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Half_Move[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Font_ModalContentHalf_Size": {
+									Modal_Font_ModalContentHalf_Size = int.Parse(strParam);
+									break;
+								}
+							case "Modal_Font_ModalTitleHalf_Size": {
+									Modal_Font_ModalTitleHalf_Size = int.Parse(strParam);
+									break;
+								}
+							case "Modal_Font_ModalContentFull_Size": {
+									Modal_Font_ModalContentFull_Size = int.Parse(strParam);
+									break;
+								}
+							case "Modal_Font_ModalTitleFull_Size": {
+									Modal_Font_ModalTitleFull_Size = int.Parse(strParam);
+									break;
+								}
+							case "Modal_Title_Half_X_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Modal_Title_Half_X_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Title_Half_X_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Modal_Title_Half_X_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Title_Half_Y_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Modal_Title_Half_Y_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Title_Half_Y_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Modal_Title_Half_Y_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_X_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Modal_Text_Half_X_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_X_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Modal_Text_Half_X_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Y_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 4; i++) {
+										Modal_Text_Half_Y_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Y_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 5; i++) {
+										Modal_Text_Half_Y_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Move_4P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Half_Move_4P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							case "Modal_Text_Half_Move_5P": {
+									string[] strSplit = strParam.Split(',');
+									for (int i = 0; i < 2; i++) {
+										Modal_Text_Half_Move_5P[i] = int.Parse(strSplit[i]);
+									}
+									break;
+								}
+							#endregion
+							case "FontFallbacksMain":
+							case "FontFallbacksSub": {
+									var fonts = new List<string>();
+									foreach (string font in strParam.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+										string fontPath = font.Replace('/', System.IO.Path.DirectorySeparatorChar).Replace('\\', System.IO.Path.DirectorySeparatorChar);
+										if (HPrivateFastFont.FontExists(fontPath))
+											fonts.Add(fontPath);
+										else if (HPrivateFastFont.FontExists(Path(fontPath)))
+											fonts.Add(Path(fontPath));
+									}
+									if (strCommand == "FontFallbacksMain")
+										_fontFallbacksMain = fonts;
+									else
+										_fontFallbacksSub = fonts;
+									break;
+								}
+							case "FontKerning":
+								_fontKerning = strParam != "0";
+								break;
+							case "FontPalt":
+								_fontPalt = strParam == "1";
+								break;
+							default:
+								foreach (string code in CLangManager.Langcodes) {
+									if (strCommand == "FontName" + code.ToUpper()) {
+										strParam = strParam.Replace('/', System.IO.Path.DirectorySeparatorChar);
+										strParam = strParam.Replace('\\', System.IO.Path.DirectorySeparatorChar);
+										if (HPrivateFastFont.FontExists(strParam)) _fontNameLocalized.Add(code, strParam);
+										strParam = Path(strParam);
+										if (HPrivateFastFont.FontExists(strParam)) _fontNameLocalized.Add(code, strParam);
+									}
+									if (strCommand == "BoxFontName" + code.ToUpper()) {
+										strParam = strParam.Replace('/', System.IO.Path.DirectorySeparatorChar);
+										strParam = strParam.Replace('\\', System.IO.Path.DirectorySeparatorChar);
+										if (HPrivateFastFont.FontExists(strParam)) _boxFontNameLocalized.Add(code, strParam);
+										strParam = Path(strParam);
+										if (HPrivateFastFont.FontExists(Path(strParam))) _boxFontNameLocalized.Add(code, strParam);
+									}
+								}
+								break;
+
+								#endregion
+						}
+					}
+					continue;
+				} catch (Exception exception) {
+					Trace.TraceError(exception.ToString());
+					Trace.TraceError("An exception occurred; continuing. (6a32cc37-1527-412e-968a-512c1f0135cd)");
+					continue;
+				}
+			}
+		}
+	}
+
+	private void tCoordAddFollowSettings() {
+		//
+		if (bFieldBgPointOverride == true) {
+
+		}
+	}
+
+	#region [ IDisposable 実装 ]
+	//-----------------
+	public void Dispose() {
+		if (!this.bDisposedDone) {
+			// concurrent
+			var list = Interlocked.Exchange(ref this.listSystemSound, []);
+			for (int i = 0; i < list.Count; ++i)
+				list.ElementAtOrDefault(i)?.Dispose();
+			list.Clear();
+
+			this.bDisposedDone = true;
+		}
+	}
+	//-----------------
+	#endregion
+
+
+	// その他
+
+	#region [ private ]
+	//-----------------
+	private bool bDisposedDone;
+	//-----------------
+	#endregion
+
+	#region 背景(スクロール)
+	public int[] Background_Scroll_Y = new int[] { 0, 536 };
+	#endregion
+
+
+	#region[ 座標 ]
+	//2017.08.11 kairera0467 DP実用化に向けてint配列に変更
+
+	//フィールド位置　Xは判定枠部分の位置。Yはフィールドの最上部の座標。
+	//現時点ではノーツ画像、Senotes画像、判定枠が連動する。
+	//Xは中央基準描画、Yは左上基準描画
+	public int[] nScrollFieldX = new int[] { 349, 349 };
+	public int[] nScrollFieldY = new int[] { 192, 368 };
+
+	public int[] nScrollField_4P = new int[] { 349, 46 };
+	public int[] nScrollField_5P = new int[] { 349, 27 };
+
+	//中心座標指定
+	public int[] nJudgePointX = new int[] { 413, 413, 413, 413 };
+	public int[] nJudgePointY = new int[] { 256, 433, 0, 0 };
+
+	//フィールド背景画像
+	//ScrollField座標への追従設定が可能。
+	//分岐背景、ゴーゴー背景が連動する。(全て同じ大きさ、位置で作成すること。)
+	//左上基準描画
+	public bool bFieldBgPointOverride = false;
+	//SEnotes
+	//音符座標に加算
+	public int[] nSENotesX = new int[] { -2, -2 };
+	public int[] nSENotesY = new int[] { 131, 131 };
+
+	public int[] nSENotes_4P = new int[] { -2, 100 };
+	public int[] nSENotes_5P = new int[] { -2, 94 };
+
+	//光る太鼓部分
+	public int nMtaikoBackgroundX = 0;
+	public int nMtaikoBackgroundY = 184;
+	public int nMtaikoFieldX = 0;
+	public int nMtaikoFieldY = 184;
+	public int nMtaikoMainX = 0;
+	public int nMtaikoMainY = 0;
+
+	//コンボ
+	public int[] nComboNumberX = new int[] { 0, 0, 0, 0 };
+	public int[] nComboNumberY = new int[] { 212, 388, 0, 0 };
+	public int[] nComboNumberTextY = new int[] { 271, 447, 0, 0 };
+	public int[] nComboNumberTextLargeY = new int[] { 270, 446, 0, 0 };
+	public float fComboNumberSpacing = 0;
+	public float fComboNumberSpacing_l = 0;
+
+	public EDifficultyDisplayType eDiffDispMode;
+	public bool bCurrentStageCountDisplay;
+
+	//リザルト画面
+	//現在のデフォルト値はダミーです。
+	public int nResultPanelP1X = 0;
+	public int nResultPanelP1Y = 0;
+	public int nResultPanelP2X = 515;
+	public int nResultPanelP2Y = 75;
+	public int nResultScoreP1X = 295;
+	public int nResultScoreP1Y = 212;
+	public int nResultJudge1_P1X = 495;
+	public int nResultJudge1_P1Y = 182;
+	public int nResultJudge2_P1X = 968;
+	public int nResultJudge2_P1Y = 174;
+
+	public int nResultNumberP1X = 490;
+	public int nResultNumberP2X = 875;
+
+	public int nResultNumberY = 188;
+	public int nResultNumberYPadding = 42;
+
+	public int nResultGaugeBaseP1X = 56;
+	public int nResultGaugeBaseP1Y = 141;
+	public int nResultGaugeBaseP2X = 555;
+	public int nResultGaugeBaseP2Y = 122;
+	public int nResultGaugeBodyP1X = 559;
+	public int nResultGaugeBodyP1Y = 125;
+	#endregion
+
+	public string[] strStringArrayConvert(string str) {
+		string[] strArray = str.Split(',');
+		return strArray;
+	}
+
+	public enum RollColorMode {
+		None, // PS4, Switchなど
+		All, // 旧筐体(旧作含む)
+		WithoutStart // 新筐体
+	}
+	public enum ReferencePoint //テクスチャ描画の基準点を変更可能にするための値(rhimm)
+	{
+		Center,
+		Left,
+		Right
+	}
+
+	#region 新・SkinConfig
+	#region General
+	public string Skin_Name = "Unknown";
+	public string Skin_Version = "Unknown";
+	public string Skin_Creator = "Unknown";
+	/// <summary>
+	/// Locale id used as the fallback when the active game language has no skin locale file.
+	/// Set via <c>DefaultLocale=</c> in SkinConfig.ini; defaults to "en".
+	/// </summary>
+	public string Skin_DefaultLocale = "en";
+	public int[] Resolution = new int[] { 1280, 720 };
+	public double ScaleX => Resolution[0] / 1280.0;
+	public double ScaleY => Resolution[1] / 720.0;
+		/// <summary>
+		/// Selectable render-scale multipliers (each in (0,1]) from SkinConfig.ini <c>Resolutions=</c> (decimals or
+		/// <c>a/b</c> fractions, semicolon-separated). <c>1.0</c> is always present and is the default. The internal
+		/// render resolution = <see cref="Resolution"/> × multiplier, upscaled to the window — lets low-end machines
+		/// trade sharpness for speed. Sorted descending (1.0 first).
+		/// </summary>
+		public List<(double val, string label)> Resolutions = new List<(double, string)> { (1.0, "1") };
+		/// <summary>Character folder name used for the AI battle slot; set via <c>AIBattleCharacter=</c> in SkinConfig.ini.</summary>
+		public string AIBattleCharacter = "10v2 - AItritus";
+		/// <summary>Id of the nameplate the AI battle opponent wears; set via <c>AIBattleNameplate=</c> in SkinConfig.ini.</summary>
+		public string AIBattleNameplate = "66";
+	public string FontName { get { return _fontNameLocalized.TryGetValue(CLangManager.fetchLang(), out string? value) ? value : ""; } }
+	private Dictionary<string, string> _fontNameLocalized = new Dictionary<string, string>();
+	public string BoxFontName { get { return _boxFontNameLocalized.TryGetValue(CLangManager.fetchLang(), out string? value) ? value : ""; } }
+	private Dictionary<string, string> _boxFontNameLocalized = new Dictionary<string, string>();
+	// FontFallbacksMain / FontFallbacksSub (null: the Main list)
+	private List<string> _fontFallbacksMain = new List<string>();
+	private List<string>? _fontFallbacksSub;
+	// FontKerning (the font's kerning, on unless 0) / FontPalt (the font's proportional widths for Japanese, off unless 1)
+	private bool _fontKerning = true;
+	private bool _fontPalt;
+	#endregion
+
+	#region Config
+
+	public int[] Config_Arrow_X = new int[] { 552, 552 };
+	public int[] Config_Arrow_Y = new int[] { 297, 363 };
+
+	public int[] Config_Arrow_Focus_X = new int[] { 552, 552 };
+	public int[] Config_Arrow_Focus_Y = new int[] { 279, 381 };
+
+	public int[] Config_Item_X = new int[] { 282, 282, 282, 282 };
+	public int[] Config_Item_Y = new int[] { 153, 192, 231, 270 };
+	public int Config_Item_Width = 100;
+	public int[] Config_Item_Font_Offset = new int[] { 0, 8 };
+
+	public int Config_Font_Scale = 20;
+	public float Config_Font_Scale_Description = 14.0f;
+
+	public Color Config_Selected_Menu_Text_Grad_Color_1 = Color.Yellow;
+	public Color Config_Selected_Menu_Text_Grad_Color_2 = Color.OrangeRed;
+
+	public int Config_ItemBox_Count = 10;
+	public int[] Config_ItemBox_X = new int[] { 602, 602, 602, 602, 602, 602, 602, 602, 602, 602 };
+	public int[] Config_ItemBox_Y = new int[] { 4, 79, 154, 229, 304, 379, 454, 529, 604, 679 };
+	public int[] Config_ItemBox_Font_Offset = new int[] { 20, 12 };
+	public int[] Config_ItemBox_ItemValue_Font_Offset = new int[] { 400, 12 };
+
+	public int[] Config_ExplanationPanel = new int[] { 67, 382 };
+	public int[] Config_SkinSample1 = new int[] { 124, 449 };
+
+	public int[] Config_KeyAssign = new int[] { 389, 215 };
+	public int[] Config_KeyAssign_Menu_Highlight = new int[] { 324, 66 };
+	public int[] Config_KeyAssign_Font = new int[] { 308, 64 };
+	public int Config_KeyAssign_Move = 20;
+
+	public int Config_Calibration_Font_Scale = 30;
+	public int[] Config_Calibration_OffsetText = new int[] { 300, 288 };
+	public int[] Config_Calibration_InfoText = new int[] { 8, 550 };
+	public Rectangle[] Config_Calibration_Highlights = new Rectangle[] {
+		new Rectangle(371, 724, 371, 209),
+		new Rectangle(774, 724, 371, 209),
+		new Rectangle(1179, 724, 371, 209)
+	};
+
+	#endregion
+
+	#region Puchichara
+
+	public int Puchichara_Ptn;
+	public string[] Puchicharas_Name = [];
+	public Dictionary<string, int> Puchicharas_NameToIndex = [];
+
+
+	#endregion
+
+	#region Characters
+
+	public int Characters_Ptn;
+	public string[] Characters_DirName = null!;
+	public int[] Characters_Normal_Ptn = null!,
+		Characters_Normal_Missed_Ptn = null!,
+		Characters_Normal_MissedDown_Ptn = null!,
+		Characters_Normal_Cleared_Ptn = null!,
+		Characters_Normal_Maxed_Ptn = null!,
+		Characters_MissIn_Ptn = null!,
+		Characters_MissDownIn_Ptn = null!,
+		Characters_GoGoTime_Ptn = null!,
+		Characters_GoGoTime_Maxed_Ptn = null!,
+		Characters_10Combo_Ptn = null!,
+		Characters_10Combo_Clear_Ptn = null!,
+		Characters_10Combo_Maxed_Ptn = null!,
+		Characters_GoGoStart_Ptn = null!,
+		Characters_GoGoStart_Clear_Ptn = null!,
+		Characters_GoGoStart_Maxed_Ptn = null!,
+		Characters_Become_Cleared_Ptn = null!,
+		Characters_Become_Maxed_Ptn = null!,
+		Characters_SoulOut_Ptn = null!,
+		Characters_ClearOut_Ptn = null!,
+		Characters_Return_Ptn = null!,
+		Characters_Balloon_Breaking_Ptn = null!,
+		Characters_Balloon_Broke_Ptn = null!,
+		Characters_Balloon_Miss_Ptn = null!,
+		Characters_Kusudama_Idle_Ptn = null!,
+		Characters_Kusudama_Breaking_Ptn = null!,
+		Characters_Kusudama_Broke_Ptn = null!,
+		Characters_Kusudama_Miss_Ptn = null!,
+		Characters_Title_Entry_Ptn = null!,
+		Characters_Title_Normal_Ptn = null!,
+		Characters_Menu_Loop_Ptn = null!,
+		Characters_Menu_Select_Ptn = null!,
+		Characters_Menu_Start_Ptn = null!,
+		Characters_Menu_Wait_Ptn = null!,
+		Characters_Result_Clear_Ptn = null!,
+		Characters_Result_Failed_Ptn = null!,
+		Characters_Result_Failed_In_Ptn = null!,
+		Characters_Result_Normal_Ptn = null!,
+		Characters_Tower_Standing_Ptn = null!,
+		Characters_Tower_Climbing_Ptn = null!,
+		Characters_Tower_Running_Ptn = null!,
+		Characters_Tower_Clear_Ptn = null!,
+		Characters_Tower_Fail_Ptn = null!,
+		Characters_Tower_Standing_Tired_Ptn = null!,
+		Characters_Tower_Climbing_Tired_Ptn = null!,
+		Characters_Tower_Running_Tired_Ptn = null!,
+		Characters_Tower_Clear_Tired_Ptn = null!;
+
+	// Config
+
+	public int[][] Characters_Resolution = null!;
+	public bool[] Characters_UseResult1P = null!;
+	public int[][] Characters_Menu_Offset = null!;
+	public int[][] Characters_Result_Offset = null!;
+	public int[][] Characters_X = null!;
+	public int[][] Characters_Y = null!;
+	public int[][] Characters_4P = null!;
+	public int[][] Characters_5P = null!;
+	public int[][] Characters_X_AI = null!;
+	public int[][] Characters_Y_AI = null!;
+	public int[][] Characters_Balloon_X = null!;
+	public int[][] Characters_Balloon_Y = null!;
+	public int[][] Characters_Balloon_4P = null!;
+	public int[][] Characters_Balloon_5P = null!;
+	public int[][] Characters_Kusudama_X = null!;
+	public int[][] Characters_Kusudama_Y = null!;
+	public int[][] Characters_Motion_Normal = null!,
+		Characters_Motion_10Combo = null!,
+		Characters_Motion_10Combo_Clear = null!,
+		Characters_Motion_10ComboMax = null!,
+		Characters_Motion_Miss = null!,
+		Characters_Motion_MissDown = null!,
+		Characters_Motion_ClearIn = null!,
+		Characters_Motion_Clear = null!,
+		Characters_Motion_ClearMax = null!,
+		Characters_Motion_MissIn = null!,
+		Characters_Motion_MissDownIn = null!,
+		Characters_Motion_GoGoStart = null!,
+		Characters_Motion_GoGoStart_Clear = null!,
+		Characters_Motion_GoGoStartMax = null!,
+		Characters_Motion_GoGo = null!,
+		Characters_Motion_GoGoMax = null!,
+		Characters_Motion_SoulIn = null!,
+		Characters_Motion_SoulOut = null!,
+		Characters_Motion_ClearOut = null!,
+		Characters_Motion_Return = null!;
+	public float[] Characters_Beat_Normal = null!,
+		Characters_Beat_10Combo = null!,
+		Characters_Beat_10Combo_Clear = null!,
+		Characters_Beat_10ComboMax = null!,
+		Characters_Beat_Miss = null!,
+		Characters_Beat_MissDown = null!,
+		Characters_Beat_ClearIn = null!,
+		Characters_Beat_Clear = null!,
+		Characters_Beat_ClearMax = null!,
+		Characters_Beat_MissIn = null!,
+		Characters_Beat_MissDownIn = null!,
+		Characters_Beat_GoGoStart = null!,
+		Characters_Beat_GoGoStart_Clear = null!,
+		Characters_Beat_GoGoStartMax = null!,
+		Characters_Beat_GoGo = null!,
+		Characters_Beat_GoGoMax = null!,
+		Characters_Beat_SoulIn = null!,
+		Characters_Beat_SoulOut = null!,
+		Characters_Beat_ClearOut = null!,
+		Characters_Beat_Return = null!,
+		Characters_Beat_Tower_Standing = null!,
+		Characters_Beat_Tower_Standing_Tired = null!,
+		Characters_Beat_Tower_Fail = null!,
+		Characters_Beat_Tower_Clear = null!,
+		Characters_Beat_Tower_Clear_Tired = null!;
+	public bool[] Characters_Tower_Clear_IsLooping = null!,
+		Characters_Tower_Clear_Tired_IsLooping = null!,
+		Characters_Tower_Fail_IsLooping = null!;
+	public int[] Characters_Balloon_Timer = null!;
+	public int[] Characters_Balloon_Delay = null!;
+	public int[] Characters_Balloon_FadeOut = null!;
+
+	public int[] Characters_Title_Entry_AnimationDuration = null!;
+	public int[] Characters_Title_Normal_AnimationDuration = null!;
+	public int[] Characters_Menu_Loop_AnimationDuration = null!;
+	public int[] Characters_Menu_Select_AnimationDuration = null!;
+	public int[] Characters_Menu_Start_AnimationDuration = null!;
+	public int[] Characters_Menu_Wait_AnimationDuration = null!;
+	public int[] Characters_Result_Normal_AnimationDuration = null!;
+	public int[] Characters_Result_Clear_AnimationDuration = null!;
+	public int[] Characters_Result_Failed_In_AnimationDuration = null!;
+	public int[] Characters_Result_Failed_AnimationDuration = null!;
+
+	#endregion
+
+	#region [Adjustments]
+	public int[] Adjustments_MenuPuchichara_X = new int[] { -100, 100 };
+	public int[] Adjustments_MenuPuchichara_Y = new int[] { -100, -100 };
+
+	#endregion
+
+	#region [Startup]
+	public int StartUp_LangSelect_FontSize = 16;
+	#endregion
+
+	#region [Title Screen]
+
+	public int Title_LoadingPinInstances = 5;
+	public int Title_LoadingPinFrameCount = 8;
+	public int Title_LoadingPinCycle = 320;
+	public int[] Title_LoadingPinBase = new int[] { 480, 410 };
+	public int[] Title_LoadingPinDiff = new int[] { 90, 0 };
+
+	public int[] Title_Entry_Bar_Text_X = new int[] { 563, 563 };
+	public int[] Title_Entry_Bar_Text_Y = new int[] { 312, 430 };
+
+	public int[] Title_Banapas_Load_Clear_Anime = new int[] { 198, 514 };
+
+	public int[] Title_Entry_Player_Select_X = new int[] { 337, 529, 743 };
+	public int[] Title_Entry_Player_Select_Y = new int[] { 488, 487, 486 };
+
+	public int[][][] Title_Entry_Player_Select_Rect = new int[][][] {
+		new int[][] { new int[] { 0, 0, 199, 92 } ,new int[] { 199, 0, 224, 92 } },
+		new int[][] { new int[] { 0, 92, 199, 92 } ,new int[] { 199, 92, 224, 92 } },
+		new int[][] { new int[] { 0, 184, 199, 92 } ,new int[] { 199, 184, 224, 92 } }
+	};
+	public int[] Title_Entry_NamePlate = new int[] { 530, 385 };
+
+	public int[] Title_ModeSelect_Bar_X = new int[] { 290, 319, 356 };
+	public int[] Title_ModeSelect_Bar_Y = new int[] { 107, 306, 513 };
+
+	public int[] Title_ModeSelect_Bar_Offset = new int[] { 20, 112 };
+
+	public int[] Title_ModeSelect_Title_Offset = new int[] { 311, 72 };
+	public int[] Title_ModeSelect_Title_Scale = new int[] { 36, 15 };
+
+	public int[] Title_ModeSelect_Bar_Center_X = new int[] { 320, 320, 640 };
+	public int[] Title_ModeSelect_Bar_Center_Y = new int[] { 338, 360, 360 };
+	public int[][] Title_ModeSelect_Bar_Center_Rect = new int[][] {
+		new int[] { 0, 0, 641, 27 },
+		new int[] { 0, 76, 641, 30 },
+		new int[] { 0, 27, 641, 45 },
+	};
+
+	public int[] Title_ModeSelect_Bar_Overlay_X = new int[] { 320, 320, 640 };
+	public int[] Title_ModeSelect_Bar_Overlay_Y = new int[] { 306, 333, 333 };
+	public int[][] Title_ModeSelect_Bar_Overlay_Rect = new int[][] {
+		new int[] { 0, 0, 641, 27 },
+		new int[] { 0, 71, 641, 35 },
+		new int[] { 0, 27, 641, 1 },
+	};
+
+	public int[] Title_ModeSelect_Bar_Move = new int[] { 40, 100 };
+	public int[] Title_ModeSelect_Bar_Move_X = new int[] { 0, 0 };
+	public int[] Title_ModeSelect_Overlay_Move = new int[] { 40, 120 };
+	public int[] Title_ModeSelect_Overlay_Move_X = new int[] { 0, 0 };
+
+	public int[] Title_ModeSelect_Bar_Chara_X = new int[] { 446, 835 };
+	public int[] Title_ModeSelect_Bar_Chara_Y = new int[] { 360, 360 };
+
+	public int Title_ModeSelect_Bar_Chara_Move = 45;
+
+	public int[] Title_ModeSelect_Bar_Center_Title = new int[] { 631, 379 };
+	public int Title_ModeSelect_Bar_Center_Title_Move = 60;
+	public int Title_ModeSelect_Bar_Center_Title_Move_X = 0;
+
+	public int[] Title_ModeSelect_Bar_Center_BoxText = new int[] { 640, 397 };
+
+	public bool Title_VerticalText = false;
+	public bool Title_VerticalBar = false;
+
+	#endregion
+
+	#region SongSelect
+	public int SongSelect_Bar_Count = 9;
+
+	public int[] SongSelect_Bar_X = new int[] { 214, 239, 263, 291, 324, 358, 386, 411, 436 };
+	public int[] SongSelect_Bar_Y = new int[] { -127, -36, 55, 145, 314, 485, 574, 665, 756 };
+	public int[] SongSelect_Bar_Anim_X = new int[] { 0, 600, 500, 400, 0, -400, -500, -600, 0 };
+	public int[] SongSelect_Bar_Anim_Y = new int[] { 0, 1800, 1500, 1200, 0, -1200, -1500, -1800, 0 };
+
+	public float SongSelect_Scroll_Interval = 0.12f;
+
+	public int[] SongSelect_Bar_Title_Offset = new int[] { 316, 62 };
+	public int[] SongSelect_Bar_Box_Offset = new int[] { 316, 62 };
+	public int[] SongSelect_Bar_BackBox_Offset = new int[] { 316, 62 };
+	public int[] SongSelect_Bar_Random_Offset = new int[] { 316, 62 };
+	public int[] SongSelect_Bar_SubTitle_Offset = new int[] { 316, 90 };
+
+	public int[] SongSelect_DanStatus_Offset_X = new int[] { 30, 602 };
+	public int[] SongSelect_DanStatus_Offset_Y = new int[] { 30, 30 };
+
+	public int[] SongSelect_TowerStatus_Offset_X = new int[] { 30, 602 };
+	public int[] SongSelect_TowerStatus_Offset_Y = new int[] { 30, 30 };
+
+	public int[] SongSelect_RegularCrowns_Offset_X = new int[] { 30, 602 };
+	public int[] SongSelect_RegularCrowns_Offset_Y = new int[] { 30, 30 };
+
+	public int[] SongSelect_RegularCrowns_ScoreRank_Offset_X = new int[] { 0, 0 };
+	public int[] SongSelect_RegularCrowns_ScoreRank_Offset_Y = new int[] { 0, 30 };
+
+	public int[] SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_X = new int[] { 22, 22 };
+	public int[] SongSelect_RegularCrowns_Difficulty_Cymbol_Offset_Y = new int[] { 22, 52 };
+
+	public int[] SongSelect_FavoriteStatus_Offset = new int[] { 90, 30 };
+
+	public int SongSelect_BoxName_Scale = 28;
+	public int SongSelect_MusicName_Scale = 22;
+	public int SongSelect_Subtitle_Scale = 13;
+	public int SongSelect_BoxText_Scale = 14;
+	public bool SongSelect_VerticalText = false;
+
+	public int SongSelect_Title_MaxSize = 550;
+	public int SongSelect_SubTitle_MaxSize = 510;
+
+	public bool SongSelect_Maker_Show = false;
+	public int[] SongSelect_Maker = new int[] { 1285, 190 };
+	public int SongSelect_Maker_Size = 23;
+	public int SongSelect_Maker_MaxSize = 180;
+
+	public bool SongSelect_BPM_Text_Show = false;
+	public int[] SongSelect_BPM_Text = new int[] { 1240, 20 };
+	public int SongSelect_BPM_Text_MaxSize = 180;
+	public int SongSelect_BPM_Text_Size = 23;
+
+	public bool SongSelect_Shorten_Frame_Fade = false;
+	public bool SongSelect_Bar_Select_Skip_Fade = false;
+
+	public int[] SongSelect_Explicit = new int[] { 1240, 60 };
+	public int[] SongSelect_Movie = new int[] { 0, 0 };
+
+	public int SongSelect_Bar_Center_Move = 62;
+	public int SongSelect_Bar_Center_Move_X = 0;
+
+	public int[] SongSelect_Bar_Select = new int[] { 309, 235 };
+
+	public int[] SongSelect_Frame_Score_X = new int[] { 400, 522, 644, 766 };
+	public int[] SongSelect_Frame_Score_Y = new int[] { 228, 228, 228, 228 };
+
+	public int[] SongSelect_Level_Number_X = new int[] { 485, 607, 729, 851 };
+	public int[] SongSelect_Level_Number_Y = new int[] { 400, 400, 400, 400 };
+	public int[] SongSelect_Level_Number_Tower = new int[] { 485, 400 };
+	public int[] SongSelect_Tower_Side = new int[] { 485, 400 };
+
+	public int[] SongSelect_Level_X = new int[] { 485, 607, 729, 851 };
+	public int[] SongSelect_Level_Y = new int[] { 400, 400, 400, 400 };
+	public int[] SongSelect_Level_Move = new int[] { 0, -17 };
+
+	public int[] SongSelect_Unlock_Conditions_Text = new int[] { 72, 128 };
+
+	public int[] SongSelect_Level_Number_Interval = new int[] { 11, 0 };
+
+	public float SongSelect_Box_Opening_Interval = 1f;
+
+	public int[] SongSelect_Difficulty_Select_Title = new int[] { 640, 140 };
+	public int[] SongSelect_Difficulty_Select_SubTitle = new int[] { 640, 180 };
+
+	public int SongSelect_Box_Chara_Move = 114;
+
+	public int[] SongSelect_Box_Chara_X = new int[] { 434, 846 };
+	public int[] SongSelect_Box_Chara_Y = new int[] { 360, 360 };
+
+	public int SongSelect_BoxExplanation_X = 640;
+	public int SongSelect_BoxExplanation_Y = 360;
+
+	public int SongSelect_BoxExplanation_Interval = 30;
+
+	public int[] SongSelect_Auto_X = new int[] { 60, 950 };
+	public int[] SongSelect_Auto_Y = new int[] { 650, 650 };
+	public int[] SongSelect_ModIcons_X = new int[] { 40, 1020, 220, 840, 400 };
+	public int[] SongSelect_ModIcons_Y = new int[] { 672, 672, 618, 618, 672 };
+
+	public int[] SongSelect_Timer = new int[] { 1148, 57 };
+	public int[] SongSelect_Timer_Interval = new int[] { 46, 0 };
+
+	public bool SongSelect_Bpm_Show = false;
+	public int[] SongSelect_Bpm_X = new int[] { 1240, 1240, 1240 };
+	public int[] SongSelect_Bpm_Y = new int[] { 20, 66, 112 };
+	public int[] SongSelect_Bpm_Interval = new int[] { 22, 0 };
+
+	public bool SongSelect_FloorNum_Show = false;
+	public int SongSelect_FloorNum_X = 1200;
+	public int SongSelect_FloorNum_Y = 205;
+	public int[] SongSelect_FloorNum_Interval = new int[] { 30, 0 };
+
+	public bool SongSelect_DanInfo_Show = false;
+	public int[] SongSelect_DanInfo_Icon_X = new int[] { 1001, 1001, 1001 };
+	public int[] SongSelect_DanInfo_Icon_Y = new int[] { 269, 309, 349 };
+	public float SongSelect_DanInfo_Icon_Scale = 0.5f;
+	public int[] SongSelect_DanInfo_Difficulty_Cymbol_X = new int[] { 1028, 1028, 1028 };
+	public int[] SongSelect_DanInfo_Difficulty_Cymbol_Y = new int[] { 263, 303, 343 };
+	public float SongSelect_DanInfo_Difficulty_Cymbol_Scale = 0.5f;
+	public int[] SongSelect_DanInfo_Level_Number_X = new int[] { 1040, 1040, 1040 };
+	public int[] SongSelect_DanInfo_Level_Number_Y = new int[] { 267, 307, 347 };
+	public float SongSelect_DanInfo_Level_Number_Scale = 0.5f;
+	public int[] SongSelect_DanInfo_Title_X = new int[] { 1032, 1032, 1032 };
+	public int[] SongSelect_DanInfo_Title_Y = new int[] { 258, 298, 338 };
+	public int SongSelect_DanInfo_Title_Size = 12;
+	public int[] SongSelect_DanInfo_Exam_X = new int[] { 1030, 1030, 1030, 1030, 1030, 1030 };
+	public int[] SongSelect_DanInfo_Exam_Y = new int[] { 398, 426, 454, 482, 510, 538 };
+	public int SongSelect_DanInfo_Exam_Size = 10;
+	public int[] SongSelect_DanInfo_Exam_Value_X = new int[] { 1097, 1162, 1227 };
+	public int[] SongSelect_DanInfo_Exam_Value_Y = new int[] { 388, 416, 444, 472, 500, 528 };
+	public float SongSelect_DanInfo_Exam_Value_Scale = 0.5f;
+
+	public int[] SongSelect_Table_X = new int[] { 0, 1034, 180, 854, 360 };
+	public int[] SongSelect_Table_Y = new int[] { 0, 0, -204, -204, 0 };
+
+	public int[] SongSelect_High_Score_X = new int[] { 124, 1158, 304, 978, 484 };
+	public int[] SongSelect_High_Score_Y = new int[] { 416, 416, 212, 212, 416 };
+
+	public int[] SongSelect_High_Score_Difficulty_Cymbol_X = new int[] { 46, 1080, 226, 900, 406 };
+	public int[] SongSelect_High_Score_Difficulty_Cymbol_Y = new int[] { 418, 418, 214, 214, 418 };
+
+	public int[][] SongSelect_BoardNumber_X = new int[][] {
+		new int[] { 62, 125, 190, 62, 125, 190, 190, 62, 125, -100, 190, 74, 114 },
+		new int[] { 1096, 1159, 1224, 1096, 1159, 1224, 1224, 1096, 1159, -100, 1224, 1214, 1148 },
+
+		new int[] { 242, 305, 370, 242, 305, 370, 370, 242, 305, -100, 370, 254, 294 },
+		new int[] { 916, 979, 1044, 916, 979, 1044, 1044, 916, 979, -100, 1044, 1034, 968 },
+		new int[] { 422, 485, 550, 422, 485, 550, 550, 422, 485, 550, -100, 434, 474 }
+	};
+	public int[][] SongSelect_BoardNumber_Y = new int[][] {
+		new int[] { 276, 276, 276, 251, 251, 251, 226, 304, 304, -100, 304, 353, 415 },
+		new int[] { 276, 276, 276, 251, 251, 251, 226, 304, 304, -100, 304, 353, 415 },
+		new int[] { 72,72,72,47,47,47,22,100,100, -100, 100, 149,211 },
+		new int[] { 72,72,72,47,47,47,22,100,100, -100, 100, 149,211 },
+		new int[] { 276, 276, 276, 251, 251, 251, 226, 304, 304, -100, 304, 353, 415 }
+	};
+	public int[] SongSelect_BoardNumber_Interval = new int[] { 9, 0 };
+
+	public int[] SongSelect_SongNumber_X = new int[] { 1090, 1183 };
+	public int[] SongSelect_SongNumber_Y = new int[] { 167, 167 };
+	public int[] SongSelect_SongNumber_Interval = new int[] { 16, 0 };
+
+	public int[] SongSelect_Search_Bar_X = new int[] { 640, 640, 640, 640, 640 };
+	public int[] SongSelect_Search_Bar_Y = new int[] { 320, 420, 520, 620, 720 };
+
+	public int[] SongSelect_Difficulty_Back = new int[] { 640, 290 };
+	public int[] SongSelect_Level_Offset = new int[] { 610, 40 };
+	public Color[] SongSelect_Difficulty_Colors = new Color[] {
+		ColorTranslator.FromHtml("#88d2fd"),
+		ColorTranslator.FromHtml("#58de85"),
+		ColorTranslator.FromHtml("#ffc224"),
+		ColorTranslator.FromHtml("#d80b2c"),
+		ColorTranslator.FromHtml("#9065e2"),
+		ColorTranslator.FromHtml("#e9943b"),
+		ColorTranslator.FromHtml("#3b55a5")
+	};
+
+	public int[] SongSelect_Difficulty_Bar_X = new int[] { 255, 341, 426, 569, 712, 855, 855 };
+	public int[] SongSelect_Difficulty_Bar_Y = new int[] { 270, 270, 270, 270, 270, 270, 270 };
+	public int[] SongSelect_Branch_Text_Offset = new int[] { 276, 6 };
+	public int[] SongSelect_Branch_Offset = new int[] { 6, 6 };
+
+	public int[][] SongSelect_Difficulty_Bar_Rect = new int[][] {
+		new int[] { 0, 0, 86, 236 },
+		new int[] { 86, 0, 86, 236 },
+		new int[] { 171, 0, 138, 236 },
+		new int[] { 314, 0, 138, 236 },
+		new int[] { 457, 0, 138, 236 },
+		new int[] { 600, 0, 138, 236 },
+		new int[] { 743, 0, 138, 236 },
+	};
+
+	public int[] SongSelect_Difficulty_Star_X = new int[] { 444, 587, 730, 873, 873 };
+	public int[] SongSelect_Difficulty_Star_Y = new int[] { 459, 459, 459, 459, 459 };
+	public double[] SongSelect_Difficulty_Star_Interval = new double[] { 10, 0 };
+
+	public int[] SongSelect_Difficulty_Number_X = new int[] { 498, 641, 784, 927, 927, 927, 927 };
+	public int[] SongSelect_Difficulty_Number_Y = new int[] { 435, 435, 435, 435, 435, 435, 435 };
+	public int[] SongSelect_Difficulty_Number_Interval = new int[] { 11, 0 };
+
+	public int[][] SongSelect_Difficulty_Crown_X = new int[][] {
+		new int[] { 445, 589, 733, 877, 877 },
+		new int[] { 519, 663, 807, 951, 951 },
+	};
+	public int[][] SongSelect_Difficulty_Crown_Y = new int[][] {
+		new int[] { 284, 284, 284, 284, 284 },
+		new int[] { 284, 284, 284, 284, 284 },
+	};
+
+	public int[][] SongSelect_Difficulty_ScoreRank_X = new int[][] {
+		new int[] { 467, 611, 755, 899, 899 },
+		new int[] { 491, 635, 779, 923, 923 },
+	};
+	public int[][] SongSelect_Difficulty_ScoreRank_Y = new int[][] {
+		new int[] { 281, 281, 281, 281, 281 },
+		new int[] { 281, 281, 281, 281, 281 },
+	};
+
+	public int[] SongSelect_Difficulty_Select_Bar_X = new int[] { 163, 252, 367, 510, 653, 796, 796 };
+	public int[] SongSelect_Difficulty_Select_Bar_Y = new int[] { 176, 176, 176, 176, 176, 176, 176 };
+
+	public int[] SongSelect_Difficulty_Select_Bar_Back_X = new int[] { 163, 252, 367, 510, 653, 796, 796 };
+	public int[] SongSelect_Difficulty_Select_Bar_Back_Y = new int[] { 242, 242, 242, 242, 242, 242, 242 };
+
+	public int[][] SongSelect_Difficulty_Select_Bar_Rect = new int[][] {
+		new int[] { 0, 0, 259, 114 },
+		new int[] { 0, 114, 259, 275 },
+		new int[] { 0, 387, 259, 111 },
+	};
+
+	public int[] SongSelect_Difficulty_Select_Bar_Anime = new int[] { 0, 10 };
+	public int[] SongSelect_Difficulty_Select_Bar_AnimeIn = new int[] { 0, 50 };
+	public int[] SongSelect_Difficulty_Select_Bar_Move = new int[] { 25, 0 };
+
+	public int[] SongSelect_Difficulty_Bar_ExExtra_AnimeDuration = new int[] { -1, -1 };
+
+	public int[] SongSelect_Preimage = new int[] { 120, 110 };
+	public int[] SongSelect_Preimage_Size = new int[] { 200, 200 };
+
+	public int[] SongSelect_Option_Select_Offset = new int[] { 0, -286 };
+
+	public int SongSelect_Option_Font_Scale = 13;
+	public int[] SongSelect_Option_OptionType_X = new int[] { 16, 1004 };
+	public int[] SongSelect_Option_OptionType_Y = new int[] { 93, 93 };
+	public int[] SongSelect_Option_Value_X = new int[] { 200, 1188 };
+	public int[] SongSelect_Option_Value_Y = new int[] { 93, 93 };
+	public int[] SongSelect_Option_Interval = new int[] { 0, 41 };
+
+	public int[] SongSelect_Option_ModMults1_X = new int[] { 108, 1096 };
+	public int[] SongSelect_Option_ModMults1_Y = new int[] { 11, 11 };
+
+	public int[] SongSelect_Option_ModMults2_X = new int[] { 108, 1096 };
+	public int[] SongSelect_Option_ModMults2_Y = new int[] { 52, 52 };
+
+
+	public string[] SongSelect_CorrectionX_Chara = { "ここにX座標を補正したい文字をカンマで区切って記入" };
+	public string[] SongSelect_CorrectionY_Chara = { "ここにY座標を補正したい文字をカンマで区切って記入" };
+	public int SongSelect_CorrectionX_Chara_Value = 0;
+	public int SongSelect_CorrectionY_Chara_Value = 0;
+	public string[] SongSelect_Rotate_Chara = { "ここに90℃回転させたい文字をカンマで区切って記入" };
+
+	#endregion
+	#region DaniSelect
+
+	public int[] DaniSelect_DanSides_X = new int[] { 243, 1199 };
+	public int[] DaniSelect_DanSides_Y = new int[] { 143, 143 };
+
+	public int[] DaniSelect_DanPlate = new int[] { 173, 301 };
+	public int[] DaniSelect_Rank = new int[] { 173, 422 };
+	public int[] DaniSelect_Bloc2 = new int[] { 291, 412 };
+	public int[] DaniSelect_Text_Gauge = new int[] { 396, 429 };
+	public int[] DaniSelect_Value_Gauge = new int[] { 370, 462 };
+
+	public int[] DaniSelect_DanIcon_X = new int[] { 314, 314, 314 };
+	public int[] DaniSelect_DanIcon_Y = new int[] { 190, 263, 336 };
+
+	public int[] DaniSelect_Title_X = new int[] { 401, 401, 401 };
+	public int[] DaniSelect_Title_Y = new int[] { 173, 246, 319 };
+
+	public int[] DaniSelect_Difficulty_Cymbol_X = new int[] { 377, 377, 377 };
+	public int[] DaniSelect_Difficulty_Cymbol_Y = new int[] { 180, 253, 326 };
+
+	public int[] DaniSelect_Level_Number_X = new int[] { 383, 383, 383 };
+	public int[] DaniSelect_Level_Number_Y = new int[] { 207, 280, 353 };
+
+	public int[] DaniSelect_Level_Number_Interval = new int[] { 10, 0 };
+
+	public int[] DaniSelect_Soul_Number_Interval = new int[] { 16, 0 };
+	public int DaniSelect_Soul_Number_Text_Width = 80;
+
+	public int[] DaniSelect_Exam_Number_Interval = new int[] { 16, 0 };
+	public int DaniSelect_Exam_Number_Text_Width = 45;
+
+	public int[] DaniSelect_Font_DanFolder_Size = new int[] { 64, 32 };
+	public int[] DaniSelect_FolderText_X = new int[] { 640, 640, 640, 640 };
+	public int[] DaniSelect_FolderText_Y = new int[] { 320, 413, 460, 507 };
+	public int DaniSelect_Font_DanSong_Size = 24;
+	public int DaniSelect_Font_Exam_Size = 13;
+
+	public int[] DaniSelect_Exam_Bloc_X = new int[] { 515, 515, 515 };
+	public int[] DaniSelect_Exam_Bloc_Y = new int[] { 412, 500, 588 };
+
+	public int[] DaniSelect_Exam_X = new int[] { 590, 590, 590 };
+	public int[] DaniSelect_Exam_Y = new int[] { 455, 543, 631 };
+
+	public int[] DaniSelect_Exam_X_Ex = new int[] { 536, 536, 536 };
+	public int[] DaniSelect_Exam_Y_Ex = new int[] { 455, 543, 631 };
+
+	public int[] DaniSelect_Exam_Interval = new int[] { 220, 0 };
+
+	public int[] DaniSelect_Exam_Title_X = new int[] { 614, 614, 614 };
+	public int[] DaniSelect_Exam_Title_Y = new int[] { 429, 517, 605 };
+
+	public int[] DaniSelect_Challenge_Select_X = new int[] { 228, 456, 684 };
+	public int[] DaniSelect_Challenge_Select_Y = new int[] { 0, 0, 0 };
+	public int[][] DaniSelect_Challenge_Select_Rect = new int[][] {
+		new int[] { 228, 0, 228, 720 },
+		new int[] { 456, 0, 228, 720 },
+		new int[] { 684, 0, 228, 720 },
+	};
+
+	public int[] DaniSelect_Plate = new int[] { 640, 10 };
+	public int[] DaniSelect_Plate_Move = new int[] { 52, 0 };
+	public int[] DaniSelect_Plate_Center_Move = new int[] { 0, 15 };
+	public int[] DaniSelect_Plate_Title_Offset = new int[] { 2, 36 };
+
+	public int DaniSelect_DanPlateTitle_Size = 60;
+	public int[] DaniSelect_DanPlateTitle_Offset = new int[] { 0, -50 };
+
+	public int DaniSelect_DanIconTitle_Size = 18;
+	public int[] DaniSelect_DanIconTitle_Offset = new int[] { 0, 6 };
+
+	public Color[] DaniSelect_DanIcon_Color = new Color[]
+	{
+		Color.Red,
+		Color.Green,
+		Color.Blue,
+		Color.Magenta,
+		Color.Yellow,
+		Color.Cyan,
+		Color.Brown,
+		Color.Gray,
+		Color.DarkGreen,
+		Color.Black
+	};
+	#endregion
+	#region SongLoading
+	public int SongLoading_Plate_X = 640;
+	public int SongLoading_Plate_Y = 360;
+	public int SongLoading_Title_X = 640;
+	public int SongLoading_Title_Y = 280;
+	public int SongLoading_Title_MaxSize = 710;
+	public int SongLoading_SubTitle_X = 640;
+	public int SongLoading_SubTitle_Y = 325;
+	public int SongLoading_SubTitle_MaxSize = 710;
+
+	public int SongLoading_Plate_X_AI = 640;
+	public int SongLoading_Plate_Y_AI = 360;
+	public int SongLoading_Title_X_AI = 640;
+	public int SongLoading_Title_Y_AI = 313;
+	public int SongLoading_SubTitle_X_AI = 640;
+	public int SongLoading_SubTitle_Y_AI = 365;
+
+	public int[] SongLoading_Fade_AI_Anime_Ring = new int[] { 466, 185 };
+	public int[] SongLoading_Fade_AI_Anime_LoadBar = new int[] { 490, 382 };
+
+	public int[] SongLoading_DanPlate = new int[] { 1121, 213 };
+
+	public int SongLoading_Title_FontSize = 31;
+	public int SongLoading_SubTitle_FontSize = 20;
+	public int[] SongLoading_Chara_Move = new int[] { 250, -80 };
+	public ReferencePoint SongLoading_Plate_ReferencePoint = ReferencePoint.Center;
+	public ReferencePoint SongLoading_Title_ReferencePoint = ReferencePoint.Center;
+	public ReferencePoint SongLoading_SubTitle_ReferencePoint = ReferencePoint.Center;
+	public Color SongLoading_Title_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color SongLoading_Title_BackColor = ColorTranslator.FromHtml("#000000");
+	public Color SongLoading_SubTitle_ForeColor = ColorTranslator.FromHtml("#000000");
+	public Color SongLoading_SubTitle_BackColor = ColorTranslator.FromHtml("#00000000");
+	public bool SongLoading_Plate_ScreenBlend = false;
+
+	#endregion
+	#region Game
+
+	// Game parameters here
+
+	public bool Game_Notes_Anime = false;
+	public int[] Game_Notes_Size = new int[] { 130, 130 };
+	public int[] Game_SENote_Size = new int[] { 136, 30 };
+	public int Game_Notes_Interval = 960;
+
+	// placeholder values
+	public int[] Game_Notes_Arm_Offset_Left_X = new int[] { int.MinValue, int.MinValue }; // 25, 25 
+	public int[] Game_Notes_Arm_Offset_Right_X = new int[] { int.MinValue, int.MinValue }; // 60, 60
+
+	public int[] Game_Notes_Arm_Offset_Left_Y = new int[] { int.MinValue, int.MinValue }; // 74, -44
+	public int[] Game_Notes_Arm_Offset_Right_Y = new int[] { int.MinValue, int.MinValue }; // 104, -14 
+	public int[] Game_Notes_Arm_Move = new int[] { int.MinValue, int.MinValue }; // 0, 30 
+
+	// SimpleStyle (720p): Game_Notes_Arm_Size = [38, 66], ArmsBetween = [35, 0], ArmOverlapH = 8
+	public static Vector2 ToVector2(int[] xy) => new(xy[0], xy[1]);
+	public static Vector2 ToVector2(Size sz) => new(sz.Width, sz.Height);
+
+	public void Init_Game_Notes_Arm_Configs(Vector2 Arm_Size, Vector2 Notes_Size, Vector2 Game_Judge_Diff, Vector2 ArmsBetween, float ArmOverlapH) {
+		// calculate arm move from given configs
+		static float? getMove(int configLeft, int configRight, float argsBetween) {
+			if (configLeft != int.MinValue && configRight != int.MinValue)
+				return configRight - configLeft - argsBetween;
+			return null;
+		}
+		static float[] getMoves(int[] configLeft, int[] configRight, float argsBetween)
+			=> configLeft.Zip(configRight).Select(x => getMove(x.First, x.Second, argsBetween)).Where(x => x != null).Select(x => x!.Value).ToArray();
+
+		var xs = getMoves(Game_Notes_Arm_Offset_Left_X, Game_Notes_Arm_Offset_Right_X, ArmsBetween.X);
+		var ys = getMoves(Game_Notes_Arm_Offset_Left_Y, Game_Notes_Arm_Offset_Right_Y, ArmsBetween.Y);
+		Vector2 Move = new((xs.Length > 0) ? xs.Average() : float.Ceiling(Game_Judge_Diff.X / 6f),
+			(ys.Length > 0) ? ys.Average() : float.Ceiling(Game_Judge_Diff.Y / 6f));
+
+		static void assignToEmpty(int[] config, float[] values) {
+			for (int i = 0; i < config.Length; ++i) {
+				if (config[i] == int.MinValue)
+					config[i] = (int)Math.Round(values[i]);
+			}
+		}
+		assignToEmpty(Game_Notes_Arm_Move, [Move.X, Move.Y]);
+		Move = ToVector2(Game_Notes_Arm_Move);
+
+		// calculate display offsets
+		var ArmToCenter = Game_Judge_Diff - new Vector2(0, 2 * Arm_Size.Y - ArmOverlapH);
+		var LeftDown = -ArmsBetween / 2 - Move / 2 + ArmToCenter / 2 - new Vector2(Arm_Size.X / 2, 0) - -Notes_Size / 2;
+		var LeftUp = -ArmsBetween / 2 - Move / 2 - ArmToCenter / 2 - new Vector2(Arm_Size.X / 2, Arm_Size.Y) - -Notes_Size / 2;
+		var RightDown = ArmsBetween / 2 + Move / 2 + ArmToCenter / 2 - new Vector2(Arm_Size.X / 2, 0) - -Notes_Size / 2;
+		var RightUp = ArmsBetween / 2 + Move / 2 - ArmToCenter / 2 - new Vector2(Arm_Size.X / 2, Arm_Size.Y) - -Notes_Size / 2;
+		assignToEmpty(Game_Notes_Arm_Offset_Left_X, [LeftDown.X, LeftUp.X]);
+		assignToEmpty(Game_Notes_Arm_Offset_Left_Y, [LeftDown.Y, LeftUp.Y]);
+		assignToEmpty(Game_Notes_Arm_Offset_Right_X, [RightDown.X, RightUp.X]);
+		assignToEmpty(Game_Notes_Arm_Offset_Right_Y, [RightDown.Y, RightUp.Y]);
+	}
+
+	public int[] Game_Judge_X = new int[] { 364, 364 };
+	public int[] Game_Judge_Y = new int[] { 152, 328 };
+	public int[] Game_Judge_Move = new int[] { 0, 20 };
+	public int[] Game_ScoreRank_X = new int[] { 87, 87 };
+	public int[] Game_ScoreRank_Y = new int[] { 98, 622 };
+	public int[] Game_ScoreRank_Move = new int[] { 0, 51 };
+	public string Game_StageText = "1曲目";
+	public RollColorMode Game_RollColorMode = RollColorMode.All;
+	public bool Game_JudgeFrame_AddBlend = true;
+
+	public int[] Game_Judge_Meter = new int[] { 0, 360 };
+	public int[] Game_Judge_Meter_Perfect = new int[] { 102, 494 };
+	public int[] Game_Judge_Meter_Good = new int[] { 102, 532 };
+	public int[] Game_Judge_Meter_Miss = new int[] { 102, 570 };
+	public int[] Game_Judge_Meter_Roll = new int[] { 102, 634 };
+	public int[] Game_Judge_Meter_HitRate = new int[] { 206, 436 };
+	public int[] Game_Judge_Meter_PerfectRate = new int[] { 206, 494 };
+	public int[] Game_Judge_Meter_GoodRate = new int[] { 206, 532 };
+	public int[] Game_Judge_Meter_MissRate = new int[] { 206, 570 };
+
+	public int[] Game_Judge_4P = new int[] { 364, 32 };
+	public int[] Game_Judge_5P = new int[] { 364, 24 };
+
+	public int[] Game_UIMove_4P = new int[] { 0, 176 };
+	public int[] Game_UIMove_5P = new int[] { 0, 144 };
+
+	public int[] Game_ScoreRank_4P = new int[] { 87, 88 };
+	public int[] Game_ScoreRank_5P = new int[] { 87, 80 };
+
+	public DBSkinPreset.SkinPreset Game_SkinScenes = null!;
+
+	#region Chara
+
+	public int[] Game_Chara_X = new int[] { 0, 0 };
+	public int[] Game_Chara_Y = new int[] { 0, 537 };
+	public float Game_Chara_Scale = 0.8f;
+	public float Game_Chara_Scale_4P = 0.4f;
+	public float Game_Chara_Scale_5P = 0.35f;
+	public float Game_Chara_Scale_AI = 0.464f;
+	public float Game_Chara_Balloon_Scale = 0.8f;
+	public float Game_Chara_Kusudama_Scale = 0.96f;
+	public int[] Game_Chara_AI_X = new int[] { 0, 0 };
+	public int[] Game_Chara_AI_Y = new int[] { 0, 537 };
+	public int[] Game_Chara_4P = new int[] { 380, 276 };
+	public int[] Game_Chara_5P = new int[] { 380, 220 };
+	public int[] Game_Chara_Balloon_X = new int[] { 240, 240 };
+	public int[] Game_Chara_Balloon_Y = new int[] { 0, 297 };
+	public int[] Game_Chara_Balloon_4P = new int[] { 0, 297 };
+	public int[] Game_Chara_Balloon_5P = new int[] { 0, 297 };
+	public int[] Game_Chara_Kusudama_X = new int[] { 240, 240, 240, 240, 240 };
+	public int[] Game_Chara_Kusudama_Y = new int[] { 0, 297, 297, 297, 297 };
+
+	#endregion
+
+	#region Dancer
+
+	public int[] Game_Dancer_X = new int[] { 640, 430, 856, 215, 1070 };
+	public int[] Game_Dancer_Y = new int[] { 500, 500, 500, 500, 500 };
+	public string Game_Dancer_Motion = "0";
+	public int[] Game_Dancer_Gauge = new int[] { 0, 0, 0, 40, 80 };
+
+	#endregion
+
+	#region Mob
+	public int Game_Mob_Beat,
+		Game_Mob_Ptn_Beat = 1;
+	#endregion
+	#region CourseSymbol
+	public int[] Game_CourseSymbol_X = new int[] { -4, -4 };
+	public int[] Game_CourseSymbol_Y = new int[] { 232, 582 };
+	public int[] Game_CourseSymbol_Back_X = new int[] { 280, 280 };
+	public int[] Game_CourseSymbol_Back_Y = new int[] { -110, 427 };
+
+	public int[] Game_CourseSymbol_4P = new int[] { -4, 56 };
+	public int[] Game_CourseSymbol_5P = new int[] { -4, 48 };
+
+	public int[] Game_CourseSymbol_Back_4P = new int[] { 896, 47 };
+	public int[] Game_CourseSymbol_Back_5P = new int[] { 896, 39 };
+
+	public int[] Game_CourseSymbol_Back_Rect_4P = new int[] { 0, 128, 384, 129 };
+	public int[] Game_CourseSymbol_Back_Rect_5P = new int[] { 0, 140, 384, 105 };
+	#endregion
+	#region PanelFont
+	public int Game_MusicName_X = 1260;
+	public int Game_MusicName_Y = 24;
+	public int Game_MusicName_FontSize = 27;
+	public int Game_MusicName_MaxWidth = 660;
+	public ReferencePoint Game_MusicName_ReferencePoint = ReferencePoint.Center;
+	public int Game_Genre_X = 1015;
+	public int Game_Genre_Y = 70;
+	public int[] Game_GenreText_Offset = new int[2] { 145, 23 };
+	public int Game_GenreText_FontSize = 12;
+	public int Game_Lyric_X = 640;
+	public int Game_Lyric_Y = 630;
+	public string Game_Lyric_FontName = CFontRenderer.DefaultFontName;
+	public int Game_Lyric_FontSize = 38;
+	public int Game_Lyric_VTTRubyOffset = 65;
+	public ReferencePoint Game_Lyric_ReferencePoint = ReferencePoint.Center;
+
+	public Color Game_MusicName_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color Game_StageText_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color Game_Lyric_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color Game_MusicName_BackColor = ColorTranslator.FromHtml("#000000");
+	public Color Game_StageText_BackColor = ColorTranslator.FromHtml("#000000");
+	public Color Game_Lyric_BackColor = ColorTranslator.FromHtml("#0000FF");
+	public Color[] Game_Lyric_VTTForeColor = new Color[] { Color.White, Color.Lime, Color.Cyan, Color.Red, Color.Yellow, Color.Magenta, Color.Blue, Color.Black };
+	public Color[] Game_Lyric_VTTBackColor = new Color[] { Color.White, Color.Lime, Color.Cyan, Color.Red, Color.Yellow, Color.Magenta, Color.Blue, Color.Black };
+
+	#endregion
+	#region Score
+	public int[] Game_Score_X = new int[] { 20, 20, 0, 0 };
+	public int[] Game_Score_Y = new int[] { 226, 530, 0, 0 };
+	public int[] Game_Score_Add_X = new int[] { 20, 20, 0, 0 };
+	public int[] Game_Score_Add_Y = new int[] { 186, 570, 0, 0 };
+	public int[] Game_Score_AddBonus_X = new int[] { 20, 20, 0, 0 };
+	public int[] Game_Score_AddBonus_Y = new int[] { 136, 626, 0, 0 };
+	public int Game_Score_Padding = 20;
+	public int[] Game_Score_Size = new int[] { 24, 40 };
+
+	public int[] Game_Score_4P = new int[] { 20, 54 };
+	public int[] Game_Score_5P = new int[] { 20, 46 };
+
+	public int[] Game_Score_Add_4P = new int[] { 20, 94 };
+	public int[] Game_Score_Add_5P = new int[] { 20, 86 };
+
+	public int[] Game_Score_AddBonus_4P = new int[] { 20, 134 };
+	public int[] Game_Score_AddBonus_5P = new int[] { 20, 126 };
+	#endregion
+	#region Taiko
+	public int[] Game_Taiko_Background_X = new int[] { 0, 0 };
+	public int[] Game_Taiko_Background_Y = new int[] { 184, 360 };
+
+	public int[] Game_Taiko_ModIcons_X = new int[] { 80, 80 };
+	public int[] Game_Taiko_ModIcons_Y = new int[] { 236, 426 };
+	public int[] Game_Taiko_NamePlate_X = new int[] { -5, -5 };
+	public int[] Game_Taiko_NamePlate_Y = new int[] { 297, 371 };
+	public int[] Game_Taiko_PlayerNumber_X = new int[] { 4, 4 };
+	public int[] Game_Taiko_PlayerNumber_Y = new int[] { 233, 435 };
+	public int[] Game_Taiko_X = new int[] { 205, 205 };
+	public int[] Game_Taiko_Y = new int[] { 206, 384 };
+	public int[] Game_Taiko_Combo_X = new int[] { 267, 267 };
+	public int[] Game_Taiko_Combo_Y = new int[] { 272, 447 };
+	public int[] Game_Taiko_Combo_Ex_X = new int[] { 267, 267 };
+	public int[] Game_Taiko_Combo_Ex_Y = new int[] { 274, 451 };
+	public int[] Game_Taiko_Combo_Ex4_X = new int[] { 267, 267 };
+	public int[] Game_Taiko_Combo_Ex4_Y = new int[] { 269, 447 };
+	public int[] Game_Taiko_Combo_Padding = new int[] { 34, 34, 30 };
+	public int[] Game_Taiko_Combo_Size = new int[] { 40, 48 };
+	public int[] Game_Taiko_Combo_Size_Ex = new int[] { 40, 48 };
+	public float[] Game_Taiko_Combo_Scale = new float[] { 1.0f, 1.0f, 0.9f };
+	public int[] Game_Taiko_Combo_Text_X = new int[] { 268, 268 };
+	public int[] Game_Taiko_Combo_Text_Y = new int[] { 298, 475 };
+	public int[] Game_Taiko_Combo_Text_Size = new int[] { 100, 50 };
+	public bool Game_Taiko_Combo_Ex_IsJumping = true;
+	public int[] Game_Taiko_LevelChange_X = new int[] { 311, 311 };
+	public int[] Game_Taiko_LevelChange_Y = new int[] { 154, 566 };
+	public int[] Game_Taiko_Frame_X = new int[] { 329, 329 };
+	public int[] Game_Taiko_Frame_Y = new int[] { 136, 360 };
+
+
+	public int[] Game_Taiko_Background_4P = new int[] { 0, 8 };
+	public int[] Game_Taiko_Background_5P = new int[] { 0, 0 };
+
+	public int[] Game_Taiko_ModIcons_4P = new int[] { 80, 60 };
+	public int[] Game_Taiko_ModIcons_5P = new int[] { 80, 50 };
+
+	public int[] Game_Taiko_NamePlate_4P = new int[] { -55, 121 };
+	public int[] Game_Taiko_NamePlate_5P = new int[] { -55, 97 };
+
+	public int[] Game_Taiko_PlayerNumber_4P = new int[] { 4, 57 };
+	public int[] Game_Taiko_PlayerNumber_5P = new int[] { 4, 49 };
+
+	public int[] Game_Taiko_4P = new int[] { 205, 30 };
+	public int[] Game_Taiko_5P = new int[] { 205, 22 };
+
+	public bool Game_Taiko_VisibleExPlayerCount = true;
+
+	public int[] Game_Taiko_Combo_4P = new int[] { 267, 73 };
+	public int[] Game_Taiko_Combo_5P = new int[] { 267, 65 };
+
+	public int[] Game_Taiko_Combo_Ex_4P = new int[] { 267, 75 };
+	public int[] Game_Taiko_Combo_Ex_5P = new int[] { 267, 67 };
+
+	public int[] Game_Taiko_Combo_Ex4_4P = new int[] { 267, 70 };
+	public int[] Game_Taiko_Combo_Ex4_5P = new int[] { 267, 62 };
+
+	public int[] Game_Taiko_Combo_Text_4P = new int[] { 268, 99 };
+	public int[] Game_Taiko_Combo_Text_5P = new int[] { 268, 91 };
+
+	public int[] Game_Taiko_Frame_4P = new int[] { 333, 8 };
+	public int[] Game_Taiko_Frame_5P = new int[] { 333, 0 };
+
+	#endregion
+	#region Gauge
+	public int[] Game_Gauge_X = new int[] { 492, 492 };
+	public int[] Game_Gauge_Y = new int[] { 144, 532 };
+	public int Game_Gauge_X_AI = 650;
+	public int Game_Gauge_Y_AI = 153;
+	public int[] Game_Gauge_Rect = new int[] { 0, 0, 700, 44 };
+	public int[] Game_Gauge_ClearText_X = new int[] { 1038, 1038 };
+	public int[] Game_Gauge_ClearText_Y = new int[] { 144, 554 };
+	public int Game_Gauge_ClearText_X_AI = 1087;
+	public int Game_Gauge_ClearText_Y_AI = 153;
+	public int[] Game_Gauge_ClearText_Rect = new int[] { 0, 44, 58, 24 };
+	public int[] Game_Gauge_ClearText_Clear_Rect = new int[] { 58, 44, 58, 24 };
+	public int[] Gauge_Soul_X = new int[] { 1184, 1184 };
+	public int[] Gauge_Soul_Y = new int[] { 125, 516 };
+	public int Gauge_Soul_X_AI = 1200;
+	public int Gauge_Soul_Y_AI = 140;
+	public int[] Gauge_Soul_Fire_X = new int[] { 1112, 1112 };
+	public int[] Gauge_Soul_Fire_Y = new int[] { 52, 443 };
+	public int Gauge_Soul_Fire_X_AI = 1143;
+	public int Gauge_Soul_Fire_Y_AI = 83;
+	public int Game_Gauge_Rainbow_Ptn;
+	public int Game_Gauge_Rainbow_2PGauge_Ptn;
+	public int Game_Gauge_Rainbow_Flat_Ptn;
+	public int Game_Gauge_Dan_Rainbow_Ptn;
+	public int Game_Gauge_Rainbow_Timer = 50;
+
+	public int[] Game_Gauge_4P = new int[] { 492, -4 };
+	public int[] Game_Gauge_5P = new int[] { 492, -12 };
+
+	public int[] Gauge_Soul_4P = new int[] { 1184, -12 };
+	public int[] Gauge_Soul_5P = new int[] { 1184, -20 };
+
+	public int[] Gauge_Soul_Fire_4P = new int[] { 1112, -85 };
+	public int[] Gauge_Soul_Fire_5P = new int[] { 1112, -93 };
+
+	#endregion
+	#region Balloon
+	public int[] Game_Balloon_Combo_X = new int[] { 253, 253 };
+	public int[] Game_Balloon_Combo_Y = new int[] { -11, 538 };
+	public int[] Game_Balloon_Combo_Number_X = new int[] { 257, 257 };
+	public int[] Game_Balloon_Combo_Number_Y = new int[] { 54, 603 };
+	public int[] Game_Balloon_Combo_Number_Ex_X = new int[] { 257, 257 };
+	public int[] Game_Balloon_Combo_Number_Ex_Y = new int[] { 54, 603 };
+	public int[] Game_Balloon_Combo_Number_Size = new int[] { 53, 62 };
+	public int[] Game_Balloon_Combo_Number_Interval = new int[] { 45, 0 };
+	public int[] Game_Balloon_Combo_Text_X = new int[] { 440, 440 };
+	public int[] Game_Balloon_Combo_Text_Y = new int[] { 85, 634 };
+	public int[] Game_Balloon_Combo_Text_Ex_X = new int[] { 440, 440 };
+	public int[] Game_Balloon_Combo_Text_Ex_Y = new int[] { 85, 594 };
+	public int[] Game_Balloon_Combo_Text_Rect = new int[] { 0, 124, 100, 30 };
+
+	public int[] Game_Balloon_Balloon_X = new int[] { 382, 382 };
+	public int[] Game_Balloon_Balloon_Y = new int[] { 115, 290 };
+	public int[] Game_Balloon_Balloon_Frame_X = new int[] { 382, 382 };
+	public int[] Game_Balloon_Balloon_Frame_Y = new int[] { 80, 260 };
+	public int[] Game_Balloon_Balloon_Number_X = new int[] { 423, 423 };
+	public int[] Game_Balloon_Balloon_Number_Y = new int[] { 187, 373 };
+	public int[] Game_Balloon_Roll_Frame_X = new int[] { 218, 218 };
+	public int[] Game_Balloon_Roll_Frame_Y = new int[] { -3, 514 };
+	public int[] Game_Balloon_Roll_Number_X = new int[] { 313, 313 };
+	public int[] Game_Balloon_Roll_Number_Y = new int[] { 122, 633 };
+	public int[] Game_Balloon_Number_Size = new int[] { 63, 75 };
+	public int[] Game_Balloon_Number_Interval = new int[] { 55, 0 };
+	public float Game_Balloon_Roll_Number_Scale = 1.000f;
+	public float Game_Balloon_Balloon_Number_Scale = 0.879f;
+
+	public int[] Game_Balloon_Balloon_4P = new int[] { 382, -61 };
+	public int[] Game_Balloon_Balloon_5P = new int[] { 382, -53 };
+
+	public int[] Game_Balloon_Balloon_Frame_4P = new int[] { 382, -12 };
+	public int[] Game_Balloon_Balloon_Frame_5P = new int[] { 382, -4 };
+
+	public int[] Game_Balloon_Balloon_Number_4P = new int[] { 423, 95 };
+	public int[] Game_Balloon_Balloon_Number_5P = new int[] { 423, 87 };
+
+	public int Game_Kusudama_Number_X = 960;
+	public int Game_Kusudama_Number_Y = 540;
+	#endregion
+	#region Effects
+	public int[] Game_Effect_Roll_StartPoint_X = new int[] { 56, -10, 200, 345, 100, 451, 600, 260, -30, 534, 156, 363 };
+	public int[] Game_Effect_Roll_StartPoint_Y = new int[] { 720 };
+	public int[] Game_Effect_Roll_StartPoint_1P_X = new int[] { 56, -10, 200, 345, 100, 451, 600, 260, -30, 534, 156, 363 };
+	public int[] Game_Effect_Roll_StartPoint_1P_Y = new int[] { 240 };
+	public int[] Game_Effect_Roll_StartPoint_2P_X = new int[] { 56, -10, 200, 345, 100, 451, 600, 260, -30, 534, 156, 363 };
+	public int[] Game_Effect_Roll_StartPoint_2P_Y = new int[] { 360 };
+	public float[] Game_Effect_Roll_Speed_X = new float[] { 0.6f };
+	public float[] Game_Effect_Roll_Speed_Y = new float[] { -0.6f };
+	public float[] Game_Effect_Roll_Speed_1P_X = new float[] { 0.6f };
+	public float[] Game_Effect_Roll_Speed_1P_Y = new float[] { -0.6f };
+	public float[] Game_Effect_Roll_Speed_2P_X = new float[] { 0.6f };
+	public float[] Game_Effect_Roll_Speed_2P_Y = new float[] { 0.6f };
+	public int Game_Effect_Roll_Ptn;
+	public int[] Game_Effect_NotesFlash = new int[] { 180, 180, 16 }; // Width, Height, Ptn
+	public int Game_Effect_NotesFlash_Timer = 20;
+	public int[] Game_Effect_GoGoSplash = new int[] { 300, 400, 30 };
+	public int[] Game_Effect_GoGoSplash_X = new int[] { 120, 300, 520, 760, 980, 1160 };
+	public int[] Game_Effect_GoGoSplash_Y = new int[] { 740, 730, 720, 720, 730, 740 };
+	public bool Game_Effect_GoGoSplash_Rotate = true;
+	public int Game_Effect_GoGoSplash_Timer = 18;
+	// super-flying-notes AioiLight
+	public int[] Game_Effect_FlyingNotes_StartPoint_X = new int[] { 414, 414 };
+	public int[] Game_Effect_FlyingNotes_StartPoint_Y = new int[] { 260, 434 };
+	public int[] Game_Effect_FlyingNotes_EndPoint_X = new int[] { 1222, 1222 }; // 1P, 2P
+	public int[] Game_Effect_FlyingNotes_EndPoint_Y = new int[] { 164, 554 };
+	public int[] Game_Effect_FlyingNotes_EndPoint_X_AI = new int[] { 1222, 1222 }; // 1P, 2P
+	public int[] Game_Effect_FlyingNotes_EndPoint_Y_AI = new int[] { -230, 820 };
+
+	public int Game_Effect_FlyingNotes_Sine = 220;
+	public bool Game_Effect_FlyingNotes_IsUsingEasing = true;
+	public int Game_Effect_FlyingNotes_Timer = 4;
+	public int[] Game_Effect_FireWorks = new int[] { 180, 180, 30 };
+	public int Game_Effect_FireWorks_Timer = 5;
+	public int[] Game_Effect_Rainbow_X = new int[] { 360, 360 };
+	public int[] Game_Effect_Rainbow_Y = new int[] { -100, 410 };
+	public int Game_Effect_Rainbow_Timer = 8;
+
+	public int[] Game_Effects_Hit_Explosion_X = new int[] { 284, 284 };
+	public int[] Game_Effects_Hit_Explosion_Y = new int[] { 126, 303 };
+
+	public bool Game_Effect_HitExplosion_AddBlend = true;
+	public bool Game_Effect_HitExplosionBig_AddBlend = true;
+
+	public int[] Game_Effect_Fire_X = new int[] { 240, 240 };
+	public int[] Game_Effect_Fire_Y = new int[] { 71, 248 };
+
+	public bool Game_Effect_FireWorks_AddBlend = true;
+	public bool Game_Effect_Fire_AddBlend = true;
+	public bool Game_Effect_GoGoSplash_AddBlend = true;
+	public int Game_Effect_FireWorks_Timing = 8;
+
+	public int[] Game_Effects_Hit_Explosion_4P = new int[] { 284, -20 };
+	public int[] Game_Effects_Hit_Explosion_5P = new int[] { 284, -39 };
+
+	public int[] Game_Effect_Fire_4P = new int[] { 240, -75 };
+	public int[] Game_Effect_Fire_5P = new int[] { 240, -94 };
+	#endregion
+	#region Lane
+	public int[] Game_Lane_X = new int[] { 333, 333 };
+	public int[] Game_Lane_Y = new int[] { 192, 368 };
+	public int[] Game_Lane_Sub_X = new int[] { 333, 333 };
+	public int[] Game_Lane_Sub_Y = new int[] { 326, 502 };
+
+	public int[] Game_Lane_4P = new int[] { 333, 46 };
+	public int[] Game_Lane_5P = new int[] { 333, 39 };
+	#endregion
+	#region Runner
+	#endregion
+	#region PuchiChara
+	public int[] Game_PuchiChara_X = new int[] { 100, 100 };
+	public int[] Game_PuchiChara_Y = new int[] { 140, 675 };
+	public int[] Game_PuchiChara_4P = new int[] { 230, 162 };
+	public int[] Game_PuchiChara_5P = new int[] { 230, 150 };
+	public int[] Game_PuchiChara_BalloonX = new int[] { 300, 300 };
+	public int[] Game_PuchiChara_BalloonY = new int[] { 240, 500 };
+	public int[] Game_PuchiChara_KusudamaX = new int[] { 290, 690, 90, 890, 490 };
+	public int[] Game_PuchiChara_KusudamaY = new int[] { 420, 420, 420, 420, 420 };
+	public float[] Game_PuchiChara_Scale = new float[] { 0.6f, 0.8f }; // 通常時、 ふうせん連打時
+	public int[] Game_PuchiChara = new int[] { 256, 256, 2 }; // Width, Height, Ptn
+	public int Game_PuchiChara_Sine = 20;
+	public int Game_PuchiChara_Timer = 4800;
+	public double Game_PuchiChara_SineTimer = 2;
+	#endregion
+	#region Dan-C
+	public Color Game_DanC_Title_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color Game_DanC_Title_BackColor = ColorTranslator.FromHtml("#000000");
+	public Color Game_DanC_SubTitle_ForeColor = ColorTranslator.FromHtml("#FFFFFF");
+	public Color Game_DanC_SubTitle_BackColor = ColorTranslator.FromHtml("#000000");
+
+	public int[] Game_DanC_Size = new int[] { 1006, 92 };
+	public int[] Game_DanC_Number_Size = new int[] { 48, 58 };
+	public int[] Game_DanC_Small_Number_Size = new int[] { 24, 29 };
+	public int[] Game_DanC_MiniNumber_Size = new int[] { 23, 28 };
+	public int[] Game_DanC_ExamType_Size = new int[] { 247, 28 };
+	public int[] Game_DanC_ExamRange_Size = new int[] { 54, 30 };
+	public int[] Game_DanC_ExamUnit_Size = new int[] { 30, 36 };
+
+	public int[] Game_DanC_Offset = new int[] { 259, 27 };
+	public int[] Game_DanC_Number_Small_Number_Offset = new int[] { 285, 38 };
+	public int[] Game_DanC_Exam_Offset = new int[] { 222, 27 };
+
+	public int[] Game_DanC_X = new int[] { 807, 70, 70, 70 }; // 329, 437
+	public int[] Game_DanC_Y = new int[] { 116, 292, 292, 292 }; // { 116, 190, 236, 292 };
+	public int[] Game_DanC_Base_Offset_X = new int[] { 0, 503 };
+	public int[] Game_DanC_Base_Offset_Y = new int[] { 0, 0 };
+	public int[] Game_DanC_SmallBase_Offset_X = new int[] { 745, 410 };
+	public int[] Game_DanC_SmallBase_Offset_Y = new int[] { 119, 119 };
+	public int[] Game_DanC_Number_XY = new int[] { 214, 67 };
+	public int[] Game_DanC_Dan_Plate = new int[] { 149, 416 };
+
+	public int[] Game_DanC_DanIcon_Offset = new int[] { 44, 57 };
+	public int[] Game_DanC_DanIcon_Offset_Mini = new int[] { -19, 11 };
+
+	public int[] Game_DanC_Title_X = new int[] { 806, 806 };
+	public int[] Game_DanC_Title_Y = new int[] { 257, 237 };
+	public int[] Game_DanC_SubTitle = new int[] { 806, 277 };
+
+
+	public int Game_DanC_Title_Size = 30;
+	public int Game_DanC_SubTitle_Size = 22;
+	public int Game_DanC_ExamFont_Size = 14;
+
+	public int Game_DanC_Title_MaxWidth = 710;
+	public int Game_DanC_SubTitle_MaxWidth = 710;
+
+	public int Game_DanC_Padding = 9;
+	public int Game_DanC_Number_Padding = 35;
+	public int Game_DanC_Number_Small_Padding = 41;
+	public int Game_DanC_ExamRange_Padding = 49;
+	public int[] Game_DanC_Percent_Hit_Score_Padding = new int[] { 20, 20, 20 };
+
+	public float Game_DanC_Number_Small_Scale = 0.92f;
+	public float Game_DanC_Exam_Number_Scale = 0.47f;
+
+	#endregion
+	#region Training
+	public int[] Game_Training_DownBG = new int[] { 0, 360 };
+	public int[] Game_Training_BigTaiko = new int[] { 334, 400 };
+	public int[] Game_Training_Speed_Measure = new int[] { 0, 360 };
+	public int Game_Training_ScrollTime = 350;
+	public int[] Game_Training_ProgressBar_XY = { 333, 378 };
+	public int Game_Training_GoGoPoint_Y = 396;
+	public int Game_Training_JumpPoint_Y = 375;
+	public int[] Game_Training_MaxMeasureCount_XY = { 284, 377 };
+	public int[] Game_Training_CurrentMeasureCount_XY = { 254, 370 };
+	public int[] Game_Training_SpeedDisplay_XY = { 110, 370 };
+	public int Game_Training_SmallNumber_Width = 17;
+	public int Game_Training_BigNumber_Width = 20;
+	#endregion
+	#region Tower
+	public int[] Game_Tower_Sky_Gradient = new int[] { 0, 360 };
+	public int[] Game_Tower_Sky_Gradient_Size = new int[] { 1280, 316 };
+
+	public int[] Game_Tower_Don = new int[] { 590, 648 };
+	public int[] Game_Tower_Don_Move = new int[] { 300, 0 };
+
+	public int[] Game_Tower_Miss = new int[] { 640, 520 };
+
+
+
+
+	#endregion
+	#region AIBattle
+	public int Game_AIBattle_CharaMove = 71;
+
+	public int[] Game_AIBattle_SectionTime_Panel = new int[] { 202, 178 };
+	public int[] Game_AIBattle_SectionTime_Bar = new int[] { 205, 193 };
+
+	public int[] Game_AIBattle_Batch_Base = new int[] { 150, 83 };
+
+	public int[] Game_AIBattle_Batch = new int[] { 150, 83 };
+	public int[] Game_AIBattle_Batch_Size = new int[] { 70, 70 };
+
+	public int[] Game_AIBattle_Batch_Anime = new int[] { 260, -35 };
+	public int[] Game_AIBattle_Batch_Anime_Size = new int[] { 274, 274 };
+
+	public int[] Game_AIBattle_Batch_Move = new int[] { 30, 15 };
+
+	public int[] Game_AIBattle_Judge_Meter_X = new int[] { 3, 3 };
+	public int[] Game_AIBattle_Judge_Meter_Y = new int[] { 55, 418 };
+
+	public int[] Game_AIBattle_Judge_Number_Perfect_X = new int[] { 107, 107 };
+	public int[] Game_AIBattle_Judge_Number_Perfect_Y = new int[] { 74, 437 };
+
+	public int[] Game_AIBattle_Judge_Number_Good_X = new int[] { 107, 107 };
+	public int[] Game_AIBattle_Judge_Number_Good_Y = new int[] { 91, 454 };
+
+	public int[] Game_AIBattle_Judge_Number_Miss_X = new int[] { 107, 107 };
+	public int[] Game_AIBattle_Judge_Number_Miss_Y = new int[] { 108, 471 };
+
+	public int[] Game_AIBattle_Judge_Number_Roll_X = new int[] { 107, 107 };
+	public int[] Game_AIBattle_Judge_Number_Roll_Y = new int[] { 125, 488 };
+
+	public int[] Game_AIBattle_Judge_Number_Interval = new int[] { 10, 0 };
+	#endregion
+
+	#endregion
+	#region Result
+
+	public int[] Result_Number_Interval = new int[] { 22, 0 };
+
+	#endregion
+
+	#region OnlineLounge
+
+	public int[] OnlineLounge_Side_Menu = new int[] { 640, 360 };
+	public int[] OnlineLounge_Side_Menu_Text_Offset = new int[] { 0, 18 };
+	public int[] OnlineLounge_Side_Menu_Move = new int[] { 0, 80 };
+
+	public int[] OnlineLounge_Song = new int[] { 350, 360 };
+	public int[] OnlineLounge_Song_Title_Offset = new int[] { 0, 18 };
+	public int[] OnlineLounge_Song_SubTitle_Offset = new int[] { 0, 46 };
+	public int[] OnlineLounge_Song_Move = new int[] { 0, 100 };
+
+	public int[] OnlineLounge_Context_Charter = new int[] { 980, 300 };
+	public int[] OnlineLounge_Context_Genre = new int[] { 980, 340 };
+	public int[] OnlineLounge_Context_Couse_Symbol = new int[] { 800, 480 };
+	public int[] OnlineLounge_Context_Level = new int[] { 900, 494 };
+	public int[] OnlineLounge_Context_Couse_Move = new int[] { 240, 60 };
+
+	public int[] OnlineLounge_Downloading = new int[] { 640, 605 };
+
+	public int OnlineLounge_Font_OLFont = 14;
+	public int OnlineLounge_Font_OLFontLarge = 28;
+
+	#endregion
+
+	#region Exit
+	public int Exit_Duration = 3000;
+	#endregion
+
+	#region Font
+	public int Font_Edge_Ratio = 30;
+	public int Font_Edge_Ratio_Vertical = 30;
+	public int Text_Correction_X = 0;
+	public int Text_Correction_Y = 0;
+	#endregion
+
+	#region NamePlate
+
+	public int[] NamePlate_Title_Offset = new int[] { 124, 22 };
+	public int[] NamePlate_Dan_Offset = new int[] { 69, 44 };
+	public int[] NamePlate_Name_Offset_Normal = new int[] { 121, 36 };
+	public int[] NamePlate_Name_Offset_WithTitle = new int[] { 121, 44 };
+	public int[] NamePlate_Name_Offset_Full = new int[] { 144, 44 };
+	public int NamePlate_Name_Width_Normal = 220;
+	public int NamePlate_Name_Width_Full = 120;
+	public int NamePlate_Title_Width = 160;
+	public int NamePlate_Dan_Width = 66;
+
+	public int NamePlate_Font_Name_Size_Normal = 15;
+	public int NamePlate_Font_Name_Size_WithTitle = 12;
+	public int NamePlate_Font_Title_Size = 11;
+	public int NamePlate_Font_Dan_Size = 12;
+
+	#endregion
+
+	#region [Mod icons]
+
+	public int[] ModIcons_OffsetX = { 0, 30, 60, 90, 0, 30, 60, 90 };
+	public int[] ModIcons_OffsetY = { 0, 0, 0, 0, 30, 30, 30, 30 };
+	public int[] ModIcons_OffsetX_Menu = { 0, 30, 60, 90, 120, 150, 180, 210 };
+	public int[] ModIcons_OffsetY_Menu = { 0, 0, 0, 0, 0, 0, 0, 0 };
+
+	#endregion
+
+	#region Modal
+
+	public int[] Modal_Title_Full = new int[] { 640, 140 };
+	public int[] Modal_Title_Half_X = new int[] { 320, 960 };
+	public int[] Modal_Title_Half_Y = new int[] { 290, 290 };
+
+	public int[] Modal_Text_Full = new int[] { 640, 327 };//445
+	public int[] Modal_Text_Full_Move = new int[] { 0, 118 };
+	public int[] Modal_Text_Half_X = new int[] { 320, 960 };
+	public int[] Modal_Text_Half_Y = new int[] { 383, 383 };
+	public int[] Modal_Text_Half_Move = new int[] { 0, 59 };
+
+	public int Modal_Font_ModalContentHalf_Size = 28;
+	public int Modal_Font_ModalTitleHalf_Size = 28;
+	public int Modal_Font_ModalContentFull_Size = 56;
+	public int Modal_Font_ModalTitleFull_Size = 56;
+
+	public int[] Modal_Title_Half_X_4P = new int[] { 320, 960, 320, 960 };
+	public int[] Modal_Title_Half_X_5P = new int[] { 320, 960, 320, 960, 320 };
+
+	public int[] Modal_Title_Half_Y_4P = new int[] { 66, 66, 426, 426 };
+	public int[] Modal_Title_Half_Y_5P = new int[] { 50, 50, 290, 290, 530 };
+
+	public int[] Modal_Text_Half_X_4P = new int[] { 320, 960, 320, 960 };
+	public int[] Modal_Text_Half_X_5P = new int[] { 320, 960, 320, 960, 320 };
+
+	public int[] Modal_Text_Half_Y_4P = new int[] { 159, 159, 519, 519 };
+	public int[] Modal_Text_Half_Y_5P = new int[] { 107, 107, 347, 347, 587 };
+
+	public int[] Modal_Text_Half_Move_4P = new int[] { 0, 59 };
+	public int[] Modal_Text_Half_Move_5P = new int[] { 0, 40 };
+
+	#endregion
+
+	#region PopupMenu
+
+	public int[] PopupMenu_Menu_Title = new int[2] { 460, 40 };
+	public int[] PopupMenu_Title = new int[2] { 540, 44 };
+	public int[] PopupMenu_Menu_Highlight = new int[2] { 480, 46 };
+	public int[] PopupMenu_MenuItem_Name = new int[2] { 480, 77 };
+	public int[] PopupMenu_MenuItem_Value = new int[2] { 630, 77 };
+	public int[] PopupMenu_Move = new int[2] { 0, 32 };
+	public int PopupMenu_Font_Size = 18;
+
+	#endregion
+
+	#endregion
+}
