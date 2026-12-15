@@ -68,6 +68,31 @@ For each failure, record the checklist step, last completed startup stage
 (if reported), what appeared in the headset, which inputs responded and the
 exact error messages from the headset or Android diagnostics.
 
+### Verify asset extraction and upgrade recovery
+
+These are acceptance criteria for the experimental host, not guarantees of
+implemented recovery. Use an isolated test installation with authorized game
+data. Before interruption or upgrade tests, add test charts and audio to
+`Songs` and verify a separate backup. Record their relative paths and content
+checksums. Never use the only copy of a player's songs.
+
+| Test case | Expected diagnostic evidence | Recovery and retry criteria |
+| --- | --- | --- |
+| Fresh installation | Record extraction starting and completing before game initialization advances. | Confirm required packaged files are present, reach the responsive menu and reopen without missing-data errors. |
+| Interrupted extraction | Stop the test host during extraction. Record the last stage and whether completion was reported. | Relaunch without clearing data. Incomplete files must not be accepted as complete; verify extraction finishes and the menu responds. |
+| Insufficient storage | Use a storage-constrained test environment. Record available space, the failed stage and the first storage error. | Restore sufficient space without deleting songs. Relaunch and verify complete extraction and responsive startup. |
+| Packaged-data upgrade | Install an updated host over the test build with a known change to an authorized packaged asset. Record both build versions and startup stages. | Verify the changed asset matches the new package, required files remain intact and a second launch retains the update. |
+
+After each attempt and retry, compare existing test song paths and checksums
+with the backup before restoring anything. Missing or modified test charts or
+audio fail the preservation check, even if the game menu appears.
+
+Record the last completed stage, first error and headset view separately.
+Missing or incomplete packaged files support an extraction diagnosis. If the
+files match and initialization advances but the cabinet stays blank, investigate
+rendering separately. Managed presentation alone does not establish that a
+frame was visible or that menu input worked. Record missing evidence as unknown.
+
 ### Troubleshooting full-game startup
 
 These checks apply to `dev.opentaiko.quest`, not the standalone practice APK.
