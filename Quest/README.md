@@ -197,6 +197,101 @@ Run these checks in each build once calibration is implemented:
   angle and tip alignment persist. Cancel a different preview and confirm the
   saved angle remains. Reset, apply and restart to verify 0° persists.
 
+### Proposed numerical regression fixtures
+
+These are deterministic test specifications, not implemented behavior or
+headset results. **Coordinate assumptions pending native inspection:** use a
+right-handed frame in millimeters, +X right, +Y up and −Z forward. Assume the
+neutral stick extends from the grip along local −Z. Positive pitch rotates
+about local +X before applying the tracked grip rotation.
+
+For grip position `G`, grip rotation `R` and pitch `p` in degrees, the expected
+world-space tip is `G + R × (0, 340 sin(p), −340 cos(p))`. Convert degrees to
+radians for trigonometric APIs that require them. With an identity grip
+rotation and the grip at the origin, expect:
+
+| Requested pitch | Effective pitch | Tip (X, Y, Z), mm |
+| --- | --- | --- |
+| −31° adjustment | −30° | (0, −170, −294.449) |
+| −30° | −30° | (0, −170, −294.449) |
+| −1° | −1° | (0, −5.934, −339.948) |
+| 0° | 0° | (0, 0, −340) |
+| +1° | +1° | (0, 5.934, −339.948) |
+| +30° | +30° | (0, 170, −294.449) |
+| +31° adjustment | +30° | (0, 170, −294.449) |
+| Reset from either limit | 0° | (0, 0, −340) |
+
+For every pose, compare the rendered endpoint and collision tip in the same
+world frame. Require each coordinate to match the expected value and the other
+endpoint within **0.01 mm**, and the grip-to-tip length to equal **340 mm**
+within **0.01 mm**. These tolerances apply to synthetic poses, not tracking
+noise or the rearming decision.
+
+#### Rotated grips and independent hands
+
+Use right-handed rotations and a shared +30° pitch. Evaluate both hands in
+the same update:
+
+| Hand | Grip (X, Y, Z), mm | Grip rotation | Expected world tip (X, Y, Z), mm |
+| --- | --- | --- | --- |
+| Left | (−200, 100, 0) | +90° about Y | (−494.449, 270, 0) |
+| Right | (200, 100, 0) | +90° about Z | (30, 100, −294.449) |
+
+The rolled right grip turns the local upward offset toward world −X, not
+world +Y. Move only the left grip by +10 mm along X: only its tip X should
+increase by 10 mm. Swap the poses between hands and repeat to detect shared
+pose state or unintended mirroring.
+
+#### Rearming and calibration transitions
+
+Use a horizontal test surface at Y = 0 with the tip centered over a valid
+strike region. Start each trial immediately after a registered hit, with that
+hand disarmed. Supply the exact signed tip heights below, then move downward
+through the surface to −1 mm. Repeat for each hand and for head and rim.
+
+| Lift height | Expected armed state after lift | New hits on downward crossing |
+| --- | --- | --- |
+| 24.9 mm | Disarmed | 0 |
+| 25.0 mm | Armed | 1 |
+| 25.1 mm | Armed | 1 |
+
+Holding the tip below the surface must not repeat a hit. Lift only one hand
+to 25 mm while the other remains at 24.9 mm, then cross with both: only the
+rearmed hand should register. Reverse hands and repeat.
+
+#### Calibration suppression and first genuine strike
+
+Run separate trials with stationary, identity-oriented grips at Y = 0 over
+valid strike regions. At +5°, each tip is +29.633 mm above the surface,
+exceeding the 25 mm rearming threshold. At −1°, it is −5.934 mm below it.
+Keep the grips stationary throughout calibration and exit.
+
+- **Armed entry:** Start with +5° saved and both hands confirmed armed before
+  entering calibration. Preview down to −1° in 1° steps, then Apply. The
+  downward crossing must not consume an armed strike or generate a hit.
+- **Disarmed entry:** Start disarmed at −1°. Preview +5°, hold for an update,
+  then preview −1° and Apply. The elevated preview must not rearm either hand.
+- **Cancel:** Start with −1° saved. Preview +5° and hold for an update, then
+  Cancel directly from that elevated preview. Restoring −1° crosses the
+  surface on exit and must not generate a hit.
+- **Reset:** Preview +5°, Reset to 0° and Apply. Confirm the neutral fixture
+  is restored. Check the saved angle after restart for each exit path.
+
+Require zero strikes, gameplay inputs, hit sounds, flashes and hit vibrations
+throughout calibration, exit and the first stationary gameplay update. Both
+hands must exit disarmed with previous tip motion discarded.
+
+Immediately after each exit, before restarting and **without registering a
+setup hit**, continue the same trial using physical grip motion at the fixed
+restored or applied pitch:
+
+1. Lift both tips to 24.9 mm and lower them to −1 mm. Expect zero hits.
+2. Lift the left tip to exactly 25.0 mm and the right to 24.9 mm. Confirm only
+   the left hand rearms. Lower both to −1 mm: expect exactly one left-hand
+   strike and none from the right. Holding both below the surface adds no hits.
+3. Repeat the complete calibration trial with hands reversed. Repeat with
+   25.1 mm for the qualifying lift and test both head and rim regions.
+
 ### Native evidence needed before implementation
 
 Trace the tracked grip poses, local axes and rotation order for both hands;
