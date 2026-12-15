@@ -88,12 +88,17 @@ Alternate hands, lift each stick between hits and repeat. Press **B** to stop an
 
 ## Experimental: full OpenTaiko game
 
-The standalone practice APK is a drum instrument, not the full rhythm game. The separate Android host is the experimental route to playing OpenTaiko on the virtual arcade cabinet.
+**To start the full game, build and open the experimental Android host.** OpenTaiko VR Practice is a separate instrument. It does not launch the full game, even if you add songs.
 
-| Build | Android package | Purpose |
+| | Standalone practice | Experimental full game |
 | --- | --- | --- |
-| OpenTaiko VR Practice | `dev.opentaiko.quest.practice` | Standalone drum practice and metronome |
-| Experimental Android host | `dev.opentaiko.quest` | Full OpenTaiko game integration |
+| Build target | `./Quest/build-apk.sh` | `OpenTaiko.Android/OpenTaiko.Android.csproj` with `-p:Quest=true` and `-p:UseVendoredFFmpeg=true` |
+| APK location | `Quest/build/OpenTaiko-Practice.apk` | Not documented in these guides |
+| Android package | `dev.opentaiko.quest.practice` | `dev.opentaiko.quest` |
+| Quest launcher name | **OpenTaiko VR Practice** | Not documented in these guides |
+| Expected startup | Drum practice with hit counters and a metronome | Attempts to start OpenTaiko on the virtual cabinet, skipping the phone soundtrack prompt; headset startup is unverified |
+
+The SideQuest steps above install practice only. For the full game, use the separate host build and identify it by its Android package rather than assuming the practice APK contains both modes.
 
 The experimental host requires a separate build with .NET 10 Android, BASS, FFmpeg, authorized upstream game data and skin assets. Supply your own authorized charts and audio.
 
