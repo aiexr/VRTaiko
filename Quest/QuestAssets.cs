@@ -1,0 +1,117 @@
+using System;
+using System.IO;
+
+namespace OpenTaiko.Android;
+
+internal static class QuestAssets {
+	internal const string JournalName = ".quest-extracting";
+	private const string SaveTemplate = "__init__/Saves.db3";
+
+	// A single writer extracts the index in order. Record the path before creating a
+	// file: a process kill bypasses catch/finally, and renaming on Android's external
+	// storage is unreliable. Keep the journal outside the trees enumerated by the game.
+	public static void Extract(string root, string[] index, Func<string, Stream> open, Action<int, int>? progress = null) {
+		string journal = Path.Combine(root, JournalName);
+		string? interrupted = null;
+		if (File.Exists(journal)) {
+			using var reader = File.OpenText(journal);
+			interrupted = reader.ReadLine();
+			if (interrupted != null && Array.IndexOf(index, interrupted) < 0)
+				throw new InvalidDataException($"Interrupted asset {interrupted} is missing from this APK. Restore the matching package to finish extraction.");
+		}
+		byte[] buffer = new byte[256 * 1024];
+		using (var writer = new StreamWriter(File.OpenWrite(journal))) {
+			// Finish the interrupted file before another new file can replace its record.
+			if (interrupted != null) Install(interrupted, writer, resume: true);
+			for (int i = 0; i < index.Length; i++) {
+				if (index[i] != interrupted) Install(index[i], writer, resume: false);
+				if ((i + 1) % 64 == 0) progress?.Invoke(i + 1, index.Length);
+			}
+		}
+		File.Delete(journal);
+		progress?.Invoke(index.Length, index.Length);
+
+		void Install(string rel, StreamWriter writer, bool resume) {
+			if (Path.IsPathRooted(rel) || rel.Contains('\\'))
+				throw new InvalidDataException($"Invalid packaged asset path: {rel}");
+			foreach (var segment in rel.AsSpan().Split('/')) {
+				if (rel.AsSpan(segment) is "" or "." or "..")
+					throw new InvalidDataException($"Invalid packaged asset path: {rel}");
+			}
+			if (rel.StartsWith("Songs/", StringComparison.OrdinalIgnoreCase) ||
+				rel.Equals("Saves.db3", StringComparison.OrdinalIgnoreCase)) return;
+			const string init = "__init__/";
+			string dst = Path.Combine(root, rel.StartsWith(init, StringComparison.Ordinal) ? ".init/" + rel[init.Length..] : rel);
+			bool exists = File.Exists(dst);
+			// A shorter script, even an exact prefix, can be a deliberate edit. Without
+			// a pending write, repair only empty files that cannot serve as boot data.
+			if (exists && !resume && ((rel != SaveTemplate && CoreSkinName(rel, out _).IsEmpty) || new FileInfo(dst).Length != 0)) return;
+			try {
+				using var source = open(rel);
+				if (exists && resume && !MatchesPrefix(dst, source, buffer))
+					throw new InvalidDataException($"Interrupted asset {rel} differs from this APK. Back up the file and move it out of the game folder, then reopen OpenTaiko VR to extract a fresh copy.");
+				int count = source.Read(buffer, 0, buffer.Length);
+				if (!exists) Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+				if (!resume) {
+					writer.BaseStream.Position = 0;
+					writer.WriteLine(rel);
+					writer.Flush();
+				}
+				if (!exists || count != 0) {
+					using var output = new FileStream(dst, exists ? FileMode.Append : FileMode.CreateNew, FileAccess.Write);
+					while (count > 0) {
+						output.Write(buffer, 0, count);
+						count = source.Read(buffer, 0, buffer.Length);
+					}
+				}
+				// Only an unfinished output may authorize appending on the next launch.
+				writer.BaseStream.SetLength(0);
+			} catch (IOException ex) {
+				throw new IOException($"Cannot extract {rel}. Check free space and the packaged game data.", ex);
+			}
+		}
+	}
+
+	internal const string SkinConfig = "SkinConfig.ini";
+	internal const string BootScript = "Modules/Stages/_boot/Script.lua";
+	internal const string TitleScript = "Modules/Stages/_title/Script.lua";
+
+	[Flags]
+	internal enum SkinFiles { None = 0, Config = 1, Boot = 2, Title = 4 }
+
+	// Only direct children of System are game skins. Never resolve a path from
+	// the index until its skin name is known to be a single safe component.
+	internal static ReadOnlySpan<char> CoreSkinName(ReadOnlySpan<char> path, out SkinFiles file) {
+		file = SkinFiles.None;
+		const string prefix = "System/";
+		if (!path.StartsWith(prefix, StringComparison.Ordinal)) return default;
+		path = path[prefix.Length..];
+		int slash = path.IndexOf('/');
+		if (slash <= 0) return default;
+		file = path[(slash + 1)..] switch {
+			SkinConfig => SkinFiles.Config,
+			BootScript => SkinFiles.Boot,
+			TitleScript => SkinFiles.Title,
+			_ => SkinFiles.None
+		};
+		if (file == SkinFiles.None) return default;
+		var name = path[..slash];
+		if (name is "." or ".." || name.Contains('\\') || Path.IsPathRooted(name))
+			throw new InvalidDataException($"Invalid packaged skin name: {name}");
+		return name;
+	}
+
+	// A journal identifies the file, not the APK version. Only a byte-for-byte
+	// match leaves the new APK stream positioned for a safe append.
+	private static bool MatchesPrefix(string path, Stream source, byte[] buffer) {
+		using var local = File.OpenRead(path);
+		int half = buffer.Length / 2;
+		int count;
+		while ((count = local.Read(buffer, 0, half)) > 0) {
+			var packaged = buffer.AsSpan(half, count);
+			if (source.ReadAtLeast(packaged, count, throwOnEndOfStream: false) != count ||
+				!packaged.SequenceEqual(buffer.AsSpan(0, count))) return false;
+		}
+		return true;
+	}
+}

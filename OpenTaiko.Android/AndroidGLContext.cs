@@ -29,7 +29,11 @@ public class AndroidGLContext : IGLContext {
 		int EGL_OPENGL_ES3_BIT = 0x40;
 		int[] configAttribs = {
 			EGL14.EglRenderableType, EGL_OPENGL_ES3_BIT,
+#if QUEST
+			EGL14.EglSurfaceType, EGL14.EglPbufferBit,
+#else
 			EGL14.EglSurfaceType, EGL14.EglWindowBit | EGL14.EglPbufferBit,
+#endif
 			EGL14.EglRedSize, 8, EGL14.EglGreenSize, 8, EGL14.EglBlueSize, 8, EGL14.EglAlphaSize, 8,
 			EGL14.EglDepthSize, 24, EGL14.EglStencilSize, 8,
 			EGL14.EglNone
@@ -50,6 +54,18 @@ public class AndroidGLContext : IGLContext {
 			throw new Exception($"eglCreateContext(ES3) failed: 0x{EGL14.EglGetError():X}");
 	}
 
+#if QUEST
+	// The game draws into an FBO. Only a current context, not a display-sized
+	// Android window, is needed for the native OpenXR context to share its texture.
+	public void BindOffscreen() {
+		int[] attributes = { EGL14.EglWidth, 1, EGL14.EglHeight, 1, EGL14.EglNone };
+		var surface = EGL14.EglCreatePbufferSurface(_display, _config, attributes, 0);
+		if (surface == null || surface == EGL14.EglNoSurface)
+			throw new InvalidOperationException($"Quest EGL pbuffer creation failed: 0x{EGL14.EglGetError():X}");
+		_pbuffer = surface;
+		MakeCurrent();
+	}
+#else
 	/// <summary>Create (or replace) the window surface for the current SurfaceView surface.</summary>
 	public void CreateWindowSurface(Surface surface) {
 		DestroyWindowSurface();
@@ -70,6 +86,7 @@ public class AndroidGLContext : IGLContext {
 		DestroyWindowSurface();
 	}
 
+#endif
 	private void DestroyWindowSurface() {
 		if (_surface != null && _surface != EGL14.EglNoSurface) {
 			EGL14.EglDestroySurface(_display, _surface);

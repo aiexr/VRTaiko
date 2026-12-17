@@ -47,8 +47,13 @@
     <SupportedOSPlatformVersion>32</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
+    <!-- Keep underscore directories: the skin requires _boot and _title, and the
+         initial save database travels as __init__/Saves.db3. -->
+    <AndroidAapt2LinkExtraArgs>$(AndroidAapt2LinkExtraArgs) --ignore-assets &quot;!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~&quot;</AndroidAapt2LinkExtraArgs>
   </PropertyGroup>
   <ItemGroup Condition="'$(Quest)' == 'true'">
+    <Compile Include="../Quest/QuestStartup.cs" />
+    <Compile Include="../Quest/QuestAssets.cs" />
     <Compile Include="../Quest/QuestHost.cs" />
     <AndroidNativeLibrary Include="../Quest/build/lib/arm64-v8a/*.so" Abi="arm64-v8a" />
     <AndroidAsset Include="../Quest/build/assets/type.bin" Link="assets\type.bin" />
@@ -146,7 +151,9 @@
   <Target Name="_WriteAssetIndex" BeforeTargets="PrepareForBuild">
     <ItemGroup>
       <_GameAsset Include="@(AndroidAsset)" Condition="$([System.String]::Copy('%(AndroidAsset.Link)').StartsWith('assets')) And '%(AndroidAsset.Filename)%(AndroidAsset.Extension)' != 'songs.zip'" />
-      <_GameAssetLine Include="@(_GameAsset->'%(Link)'->Replace('assets\', '')->Replace('\', '/'))" />
+      <!-- Strip only the leading assets/ (or assets\), never a nested asset directory. -->
+      <_GameAssetLine Condition="'$(Quest)' == 'true'" Include="@(_GameAsset->'%(Link)'->Substring(7)->Replace('\', '/'))" />
+      <_GameAssetLine Condition="'$(Quest)' != 'true'" Include="@(_GameAsset->'%(Link)'->Replace('assets\', '')->Replace('\', '/'))" />
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)assets_index.txt" Lines="@(_GameAssetLine)" Overwrite="true" />
     <ItemGroup>

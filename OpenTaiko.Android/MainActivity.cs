@@ -18,10 +18,9 @@ namespace OpenTaiko.Android;
 
 /// <summary>
 /// The Android host for OpenTaiko — the counterpart of the iOS port's GameViewController.
-/// A SurfaceView provides the EGL window; a dedicated render thread owns the GL context, the game
-/// (constructed ON that thread so NLua stays thread-affine), and the frame loop: render the hosted
-/// frame off-screen at the skin's logical resolution, then blit aspect-fit to the surface and
-/// eglSwapBuffers (vsync-paced). Touches become single-frame HID key pulses exactly like iOS.
+/// A dedicated render thread owns the GL context, game (NLua is thread-affine) and frame loop.
+/// Phone blits the hosted frame to a SurfaceView. Quest renders offscreen and shares the
+/// game texture with OpenXR; it must not wait for a phone window to start or resume.
 /// Init order matters and mirrors the iOS host: audio props → storage roots/extraction →
 /// input devices → GL context → game ctor → InitWithExternalContext.
 /// </summary>
@@ -42,21 +41,29 @@ namespace OpenTaiko.Android;
 	Theme = "@android:style/Theme.NoTitleBar.Fullscreen",
 	LaunchMode = LaunchMode.SingleTask,
 	ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode)]
-public class MainActivity : Activity, ISurfaceHolderCallback {
+public class MainActivity : Activity
+#if !QUEST
+	, ISurfaceHolderCallback
+#endif
+{
+#if QUEST
+	private QuestStartup? _questStartup;
+#else
 	private SurfaceView? _surfaceView;
 	private TouchOverlayView? _overlay;
+	private Thread? _renderThread;
+	private volatile bool _surfaceReady;
+	private volatile int _surfaceW, _surfaceH;
+#endif
 	private TextView? _loadingLabel;
 
 	private AndroidGLContext? _glContext;
 	private global::OpenTaiko.OpenTaiko? _game;
 	private CInputKeyboard_Android? _input;
 
-	private Thread? _renderThread;
 	private volatile bool _running;          // render loop lifetime
 	private volatile bool _exitRequested;    // the game's exit stage ran → close the app
 	private volatile bool _paused;           // activity paused → loop idles
-	private volatile bool _surfaceReady;
-	private volatile int _surfaceW, _surfaceH;
 	private readonly ConcurrentQueue<Action> _renderActions = new();   // host actions on the GL thread
 	private readonly AutoResetEvent _wake = new(false);
 
@@ -127,11 +134,14 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 			$"MONO_ENV_OPTIONS='{System.Environment.GetEnvironmentVariable("MONO_ENV_OPTIONS")}'");
 #endif
 
+#if QUEST
+		_loadingLabel = CreateLoadingLabel("Preparing game data…");
+		SetContentView(_loadingLabel);
+		_questStartup = new QuestStartup(RenderMain, ResumeRendering);
+		_running = true;
+#else
 		var root = new FrameLayout(this);
 		_surfaceView = new SurfaceView(this);
-#if QUEST
-		LogQuestSurfaceWait(hasValidSurface: false);
-#endif
 		_surfaceView.Holder!.AddCallback(this);
 		root.AddView(_surfaceView);
 		_overlay = new TouchOverlayView(this);
@@ -139,6 +149,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		_loadingLabel = CreateLoadingLabel("Preparing game data…");
 		root.AddView(_loadingLabel);
 		SetContentView(root);
+#endif
 		ApplyImmersiveMode();
 	}
 
@@ -180,132 +191,9 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		}
 	}
 
-	// ── surface lifecycle ────────────────────────────────────────────────────────────────
-#if QUEST
-	private readonly object _questSurfaceGate = new();
-	private ISurfaceHolder? _questSurfaceOwner;
-	private int _questSurfaceRevision;
-	private ISurfaceHolder? _questClaimedOwner;
-	private int? _questRetiringRevision;
-	private bool? _questWaitingForDimensions;
-
-	// UI-thread diagnostics only; waiting is not a completed startup stage.
-	private void LogQuestSurfaceWait(bool hasValidSurface) {
-		if (_renderThread != null || _questWaitingForDimensions == hasValidSurface || IsDestroyed || IsFinishing) return;
-		_questWaitingForDimensions = hasValidSurface;
-		global::Android.Util.Log.Info("OpenTaiko", hasValidSurface
-			? "Quest startup: waiting for positive surface dimensions."
-			: "Quest startup: waiting for a valid surface.");
-	}
-
-	// Only the GL thread acknowledges retirement, after parking or disposing EGL.
-	private void QuestWindowDetached() {
-		lock (_questSurfaceGate) {
-			_questClaimedOwner = null;
-			if (_questRetiringRevision == null) return;
-			_questRetiringRevision = null;
-			Monitor.PulseAll(_questSurfaceGate);
-		}
-	}
-
-	private void DisposeQuestContext() {
-		_glContext?.Dispose();
-		_glContext = null;
-		QuestWindowDetached();
-	}
-
-	// Surface callbacks publish state only. Never execute gameplay actions during startup.
-	private bool TryPrepareQuestWindow(out int width, out int height) {
-		width = height = 0;
-		var gl = _glContext!;
-		while (_running) {
-			Surface? window = null;
-			int revision;
-			lock (_questSurfaceGate) {
-				if (!_running) return false;
-				revision = _questSurfaceRevision;
-				if (_questRetiringRevision == null) {
-					if (_surfaceW <= 0 || _surfaceH <= 0 ||
-						_questSurfaceOwner?.Surface is not { IsValid: true } current) return false;
-					width = _surfaceW;
-					height = _surfaceH;
-					if (_surfaceReady) return true;
-					_questClaimedOwner = _questSurfaceOwner;
-					window = current;
-				}
-			}
-
-			if (window == null) {
-				// A timed-out UI wait does not release this ownership barrier.
-				if (gl.HasWindowSurface) gl.ParkContext();
-				if (gl.HasWindowSurface)
-					throw new InvalidOperationException("Quest EGL window remained attached after parking.");
-				QuestWindowDetached();
-				continue;
-			}
-
-			try {
-				if (!gl.HasWindowSurface) {
-					gl.CreateWindowSurface(window);
-					gl.MakeCurrent();
-					gl.SwapInterval(1);
-				}
-				if (!gl.HasWindowSurface)
-					throw new InvalidOperationException("Quest EGL window binding failed.");
-			} catch (Exception ex) {
-				lock (_questSurfaceGate) {
-					// A failure on the current revision is a real initialization error.
-					if (revision == _questSurfaceRevision) throw;
-					// Creation may have succeeded before MakeCurrent failed. Never reuse
-					// that partial binding, even when the next callback was only a resize.
-					_questRetiringRevision ??= revision;
-				}
-				global::Android.Util.Log.Warn("OpenTaiko",
-					$"Superseded Quest EGL binding {revision}: {ex}\n{QuestStageStatus}");
-				continue;
-			}
-
-			lock (_questSurfaceGate) {
-				if (!_running) return false;
-				if (revision != _questSurfaceRevision) continue;
-				if (!window.IsValid) return false;
-			}
-			if (_questGameInitialized) _game!.ResizeViewport(width, height);
-			lock (_questSurfaceGate) {
-				if (!_running) return false;
-				if (revision != _questSurfaceRevision) continue;
-				if (!window.IsValid) return false;
-				_surfaceReady = true;
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private bool WaitForQuestWindow(out int width, out int height) {
-		while (_running) {
-			if (TryPrepareQuestWindow(out width, out height)) return true;
-			if (_running) _wake.WaitOne();
-		}
-		width = height = 0;
-		return false;
-	}
-#endif
-
+#if !QUEST
+	// ── phone surface lifecycle ──────────────────────────────────────────────────────────
 	public void SurfaceCreated(ISurfaceHolder holder) {
-#if QUEST
-		// SurfaceChanged supplies the first usable dimensions for this surface.
-		lock (_questSurfaceGate) {
-			// Keep the old claim until EGL detaches, even if replacement arrives first.
-			if (_questClaimedOwner != null) _questRetiringRevision ??= _questSurfaceRevision;
-			_questSurfaceOwner = holder;
-			_questSurfaceRevision++;
-			_surfaceReady = false;
-			_surfaceW = _surfaceH = 0;
-			if (_renderThread == null) LogQuestSurfaceWait(holder.Surface?.IsValid == true);
-		}
-		_wake.Set();
-#else
 		_surfaceReady = true;
 		if (_renderThread == null) {
 			_running = true;
@@ -319,60 +207,15 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 			});
 		}
 		_wake.Set();
-#endif
 	}
 
 	public void SurfaceChanged(ISurfaceHolder holder, global::Android.Graphics.Format format, int width, int height) {
-#if QUEST
-		lock (_questSurfaceGate) {
-			if (!ReferenceEquals(holder, _questSurfaceOwner)) return;
-			_questSurfaceRevision++;
-			_surfaceReady = false;
-			_surfaceW = _surfaceH = 0;
-			if (IsDestroyed || IsFinishing) return;
-			bool validSurface = holder.Surface?.IsValid == true;
-			if (!validSurface || width <= 0 || height <= 0) {
-				LogQuestSurfaceWait(validSurface);
-				return;
-			}
-			_surfaceW = width;
-			_surfaceH = height;
-			if (_renderThread == null) {
-				_running = true;
-				_renderThread = new Thread(RenderMain) { Name = "OpenTaiko GL", IsBackground = false };
-				global::Android.Util.Log.Info("OpenTaiko", $"Quest startup: starting managed render thread with surface {width}x{height}.");
-				_renderThread.Start();
-			}
-		}
-#else
 		_surfaceW = width; _surfaceH = height;
 		_renderActions.Enqueue(() => _game?.ResizeViewport(width, height));
-#endif
 		_wake.Set();
 	}
 
 	public void SurfaceDestroyed(ISurfaceHolder holder) {
-#if QUEST
-		int revision;
-		lock (_questSurfaceGate) {
-			if (ReferenceEquals(holder, _questSurfaceOwner)) {
-				_questSurfaceOwner = null;
-				_questSurfaceRevision++;
-				_surfaceReady = false;
-				_surfaceW = _surfaceH = 0;
-				LogQuestSurfaceWait(hasValidSurface: false);
-			}
-			// A late destruction callback may still own EGL, but never the new size.
-			if (!ReferenceEquals(holder, _questClaimedOwner)) return;
-			revision = _questRetiringRevision ?? _questSurfaceRevision;
-			_questRetiringRevision = revision;
-			_wake.Set();
-			Monitor.Wait(_questSurfaceGate, TimeSpan.FromSeconds(3));
-			if (_questRetiringRevision != revision) return;
-		}
-		global::Android.Util.Log.Warn("OpenTaiko",
-			$"Quest surface retirement {revision} timed out; EGL detachment is still pending. {QuestStageStatus}");
-#else
 		_surfaceReady = false;
 		// Park the context on a pbuffer so GL resources survive; block until done so Android can
 		// safely release the Surface after this callback returns.
@@ -380,8 +223,8 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		_renderActions.Enqueue(() => { _glContext?.ParkContext(); done.Set(); });
 		_wake.Set();
 		done.Wait(TimeSpan.FromSeconds(3));
-#endif
 	}
+#endif
 
 	// ── render thread ───────────────────────────────────────────────────────────────────
 	private void RenderMain() {
@@ -433,7 +276,6 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 #if QUEST
 	private void ReleaseQuestResources() {
 		_running = false;
-		_surfaceReady = false;
 		CompleteQuestPause();
 		void Release(Action action) {
 			try { action(); }
@@ -442,11 +284,16 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 			}
 		}
 
-		// A failed host or game shutdown must not strand a pending EGL retirement.
+		// ShutdownHosted disposes the shared context on success. Keep ownership
+		// here if startup stopped early or shutdown failed before disposal.
 		Release(() => _quest?.Dispose());
-		if (_questGameInitialized) Release(() => _game!.ShutdownHosted());
+		if (_questGameInitialized) Release(() => {
+			_game!.ShutdownHosted();
+			_glContext = null;
+		});
 		Release(() => _game?.Dispose());
-		Release(DisposeQuestContext);
+		Release(() => _glContext?.Dispose());
+		_glContext = null;
 		_quest = null;
 		_game = null;
 		_questGameInitialized = false;
@@ -460,12 +307,6 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		double last = 0;
 		while (_running) {
 			try {
-#if QUEST
-				if (!_surfaceReady && !TryPrepareQuestWindow(out _, out _)) {
-					if (_running) _wake.WaitOne(100);
-					continue;
-				}
-#endif
 				while (_renderActions.TryDequeue(out var act)) {
 					try { act(); } catch (Exception ex) {
 #if QUEST
@@ -479,11 +320,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 				// Read activity state first: resume never cancels an outstanding game pause.
 				bool paused = _paused;
 				if (_questPausePending) {
-					if (!TryPrepareQuestWindow(out _, out _) || !_glContext!.HasWindowSurface) {
-						if (_running) _wake.WaitOne(100);
-						continue;
-					}
-					if (!_running || !_surfaceReady) continue;
+					if (!_running) break;
 					try {
 						if (global::OpenTaiko.OpenTaiko.rCurrentStage?.eStageID == CStage.EStage.Game) {
 							_input!.KeyDown(TouchOverlayView.HID_ESC);
@@ -496,7 +333,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 					last = sw.Elapsed.TotalSeconds;
 					continue;
 				}
-				if (paused || !_surfaceReady || _glContext == null || !_glContext.HasWindowSurface) {
+				if (paused) {
 #else
 				if (_paused || !_surfaceReady || _glContext == null || !_glContext.HasWindowSurface) {
 #endif
@@ -571,18 +408,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		_game.RenderHostedFrame(delta);
 
 #if QUEST
-		// Admit the completed frame against the current EGL claim. A replacement
-		// after admission must retire that claim on this thread after Present returns.
-		while (true) {
-			lock (_questSurfaceGate) {
-				if (!_running) return false;
-				if (_surfaceReady && _questRetiringRevision == null &&
-					ReferenceEquals(_questClaimedOwner, _questSurfaceOwner) &&
-					_questClaimedOwner?.Surface is { IsValid: true }) break;
-			}
-			// Rebind without replaying input or advancing the game a second time.
-			if (!WaitForQuestWindow(out _, out _)) return false;
-		}
+		if (!_running) return false;
 		bool presented = _quest!.Present(_fboTex, (float)_fboW / _fboH, _input!);
 		if (!presented) {
 			_exitRequested = true;
@@ -660,11 +486,8 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 			RunOnUiThread(() => _loadingLabel!.Text = $"Preparing game data… {done}/{total}"));
 #if QUEST
 		CompleteQuestStage("asset extraction");
-#endif
-		// Songs are user-provided (not bundled — see the csproj note): make the folder they drop
-		// charts into over USB/MTP.
+#else
 		Directory.CreateDirectory(Path.Combine(dataRoot, "Songs"));
-#if !QUEST
 		// Offer the full official soundtrack as an in-app download (resumable; user can decline).
 		global::OpenTaiko.SoundtrackDownloader.EnsureSoundtrack(new AndroidSoundtrackDownloadHost(this), dataRoot,
 			s => RunOnUiThread(() => { if (_loadingLabel != null) _loadingLabel.Text = s; }));
@@ -681,16 +504,18 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 #if QUEST
 		// RenderMain owns teardown from the moment each resource is acquired.
 		var gl = _glContext = new AndroidGLContext();
-		if (!WaitForQuestWindow(out _, out _)) return;
+		gl.BindOffscreen();
 		CompleteQuestStage("EGL initialization");
+		if (!_running) return;
 		FDK.Game.HostExitRequested = () => { _exitRequested = true; _running = false; _wake.Set(); };
-		if (!WaitForQuestWindow(out _, out _)) return;
 		_game = new global::OpenTaiko.OpenTaiko();
-		if (!WaitForQuestWindow(out int initialWidth, out int initialHeight)) return;
-		_game.InitWithExternalContext(gl, initialWidth, initialHeight);
+		if (!_running) return;
+		_game.InitWithExternalContext(gl, FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
 		_questGameInitialized = true;
 		CompleteQuestStage("external game-context initialization");
-		if (!WaitForQuestWindow(out _, out _)) return;
+		// A long first extraction can outlive the first foreground interval.
+		while (_running && _paused) _wake.WaitOne();
+		if (!_running) return;
 		_quest = new QuestHost(this);
 		CompleteQuestStage("native Quest host creation");
 #else
@@ -743,6 +568,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 	}
 
 	// ── input events ────────────────────────────────────────────────────────────────────
+#if !QUEST
 	public override bool OnTouchEvent(MotionEvent? e) {
 		if (e == null || _input == null || _overlay == null) return base.OnTouchEvent(e);
 		int action = (int)e.ActionMasked;
@@ -755,6 +581,7 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		return true;
 	}
 
+#endif
 	public override bool OnKeyDown(Keycode keyCode, KeyEvent? e) {
 		if (keyCode is Keycode.VolumeUp or Keycode.VolumeDown or Keycode.VolumeMute)
 			return base.OnKeyDown(keyCode, e);
@@ -777,19 +604,19 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		// During gameplay, pulse ESC and render one frame so the in-game pause engages (iOS parity),
 		// then idle the loop and silence BASS.
 #if QUEST
-		if (!_running) {
+		if (!_running || _quest == null) {
 			_paused = true;
 			return;
 		}
 		lock (_questPauseGate) {
-			bool requestPause = !_paused && _running && _quest != null &&
+			bool requestPause = !_paused && _running &&
 				global::OpenTaiko.OpenTaiko.rCurrentStage?.eStageID == CStage.EStage.Game;
 			_paused = true;
 			if (requestPause) {
-				// Coalesce requests across surface loss. Only the GL thread clears this flag.
+				// Only the GL thread acknowledges the pending pause.
 				_questPausePending = true;
 				_wake.Set();
-				if (_surfaceReady) Monitor.Wait(_questPauseGate, TimeSpan.FromSeconds(1));
+				Monitor.Wait(_questPauseGate, TimeSpan.FromSeconds(1));
 			}
 		}
 #else
@@ -814,10 +641,15 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 		base.OnResume();
 		ApplyImmersiveMode();
 #if QUEST
-		if (!_running) {
-			_paused = false;
-			return;
-		}
+		if (_running && !IsFinishing && !IsDestroyed) _questStartup!.Resume();
+#else
+		ResumeRendering();
+#endif
+	}
+
+	private void ResumeRendering() {
+#if QUEST
+		if (_quest != null)
 #endif
 		try { Bass.Start(); } catch { }
 		_paused = false;
@@ -839,7 +671,11 @@ public class MainActivity : Activity, ISurfaceHolderCallback {
 	protected override void OnDestroy() {
 		_running = false;
 		_wake.Set();
+#if QUEST
+		_questStartup?.Join(TimeSpan.FromSeconds(5));
+#else
 		_renderThread?.Join(TimeSpan.FromSeconds(5));
+#endif
 		base.OnDestroy();
 	}
 }

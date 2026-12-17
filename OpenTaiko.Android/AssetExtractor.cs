@@ -7,8 +7,8 @@ namespace OpenTaiko.Android;
 /// First-run extraction of the game data bundled as APK assets. Unlike the iOS bundle, APK assets
 /// are not a filesystem — the game expects ordinary files (writable song folders, LMDB databases,
 /// skins enumerable via Directory APIs), so everything is streamed out to the app's external files
-/// dir once. Existing files are NEVER overwritten: user state (saves, added songs, edited configs)
-/// survives app updates; genuinely new files from an update are added on the next launch.
+/// dir once. User files survive updates. Quest can finish an interrupted packaged write
+/// after verifying the existing bytes against the APK.
 /// The build writes assets_index.txt (one relative path per line) so no recursive AssetManager
 /// listing — notoriously slow — is needed.
 /// </summary>
@@ -24,17 +24,33 @@ public static class AssetExtractor {
 		// The stamp includes whether this APK carries a bundled song library, so installing a
 		// songs-bundled build over a plain one (same version code) still re-runs extraction.
 		bool hasBundledSongs = AssetExists(assets, "songs.zip");
-		string stampPath = Path.Combine(targetRoot, ".assets_version");
 		string stamp = $"v{versionCode}{(hasBundledSongs ? "+songs" : "")}";
+#if QUEST
+		QuestStartup.PrepareData(targetRoot, "quest2-" + stamp, () => ReadIndex(assets),
+			index => Extract(assets, targetRoot, index, hasBundledSongs, progress));
+#else
+		string stampPath = Path.Combine(targetRoot, ".assets_version");
 		if (File.Exists(stampPath) && File.ReadAllText(stampPath).Trim() == stamp) {
 			SweepStalePartFiles(targetRoot);   // clear litter from builds that used the .part scheme
 			return;
 		}
+		Extract(assets, targetRoot, ReadIndex(assets), hasBundledSongs, progress);
+		SweepStalePartFiles(targetRoot);
+		File.WriteAllText(stampPath, stamp);
+#endif
+	}
 
-		string[] index;
-		using (var reader = new StreamReader(assets.Open("assets_index.txt")))
-			index = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+	private static string ReadIndex(AssetManager assets) {
+		using var reader = new StreamReader(assets.Open("assets_index.txt"));
+		return reader.ReadToEnd();
+	}
 
+	private static void Extract(AssetManager assets, string targetRoot, string indexText, bool hasBundledSongs, Action<int, int>? progress) {
+		string[] index = indexText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+#if QUEST
+		QuestAssets.Extract(targetRoot, index, assets.Open, progress);
+#else
 		int done = 0;
 		byte[] buffer = new byte[256 * 1024];
 		foreach (string rel in index) {
@@ -56,8 +72,6 @@ public static class AssetExtractor {
 							outStream.Write(buffer, 0, n);
 					}
 				} catch (Exception ex) {
-					// Never let one bad file (aapt2-dropped asset, transient FS error) crash the
-					// whole boot — skip it, drop any partial, and keep extracting.
 					try { if (File.Exists(dst)) File.Delete(dst); } catch { }
 					global::Android.Util.Log.Warn("OpenTaiko", $"asset skipped ({rel}): {ex.Message}");
 				}
@@ -66,12 +80,10 @@ public static class AssetExtractor {
 			if ((done & 63) == 0) progress?.Invoke(done, index.Length);
 		}
 		progress?.Invoke(index.Length, index.Length);
+#endif
 
 		if (hasBundledSongs)
 			ExtractBundledSongs(assets, targetRoot, progress);
-
-		SweepStalePartFiles(targetRoot);
-		File.WriteAllText(stampPath, stamp);
 	}
 
 	/// <summary>Delete leftover *.part files an earlier build's temp-file extraction may have
