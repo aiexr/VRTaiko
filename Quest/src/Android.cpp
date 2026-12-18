@@ -30,7 +30,7 @@ static XrPath path(XrInstance instance, const char* name)
 struct Controls
 {
     XrActionSet set{};
-    XrAction posture[2]{}, aim[2]{}, center{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
+    XrAction posture[2]{}, aim[2]{}, center{}, pitch{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
     XrSpace hands[2]{}, pointer[2]{};
 
     void init(XrInstance instance, XrSession session)
@@ -61,6 +61,7 @@ struct Controls
             posture[h] = bind(h,"pose","grip/pose",XR_ACTION_TYPE_POSE_INPUT);
         }
         center = bind(0,"center","y/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
+        pitch = bind(0,"pitch","x/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         ok = bind(1,"confirm","a/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         back = bind(1,"back","b/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         horizontal = bind(0,"adjust","thumbstick/x",XR_ACTION_TYPE_FLOAT_INPUT);
@@ -111,6 +112,7 @@ struct Controls
         input.back = button(back);
         input.ok = button(ok);
         input.center = button(center);
+        input.pitch = button(pitch);
         input.y = analog(stick);
         input.x = analog(horizontal);
         auto inv = inverse(rotation(origin.orientation));
@@ -122,8 +124,7 @@ struct Controls
             if (!(grip.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT) ||
                 !(ray.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT)) continue;
             auto base = rotate(inv,relative(grip.pose.position,origin.position));
-            auto axis = rotate(inv*rotation(ray.pose.orientation),{0,0,-.34f});
-            input.sticks[h] = {base,base+axis,true};
+            input.hands[h] = {base,inv*rotation(ray.pose.orientation),true};
         }
         return input;
     }
@@ -253,6 +254,8 @@ class App
     }
 
 public:
+    explicit App(const char* filesDir) : game(filesDir) {}
+
     void initialize(JavaVM* vm, jobject activity, AAssetManager* assets)
     {
         PFN_xrInitializeLoaderKHR initialize = nullptr;
@@ -341,7 +344,7 @@ void android_main(android_app* app)
     activity->vm->AttachCurrentThread(&env,nullptr);
     try
     {
-        vr::App game;
+        vr::App game(activity->internalDataPath);
         game.run(app);
     }
     catch (const std::exception& e)
@@ -368,14 +371,14 @@ struct RestoreContext
     ~RestoreContext() { eglMakeCurrent(display,draw,read,context); }
 };
 
-extern "C" vr::App* quest_create(JNIEnv* env, jobject activity, jobject assets)
+extern "C" vr::App* quest_create(JNIEnv* env, jobject activity, jobject assets, const char* filesDir)
 {
     RestoreContext restore;
     try
     {
         JavaVM* vm=nullptr;
         env->GetJavaVM(&vm);
-        auto app=std::make_unique<vr::App>();
+        auto app=std::make_unique<vr::App>(filesDir);
         app->initialize(vm,activity,AAssetManager_fromJava(env,assets));
         return app.release();
     }

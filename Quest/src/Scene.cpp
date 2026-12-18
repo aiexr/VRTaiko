@@ -1,6 +1,7 @@
 #include "Scene.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace vr
 {
@@ -9,7 +10,7 @@ void Scene::quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alp
     for (auto p : {a,b,c,a,c,d})
         vertices.push_back({p, uint8_t(color >> 16), uint8_t(color >> 8), uint8_t(color), alpha});
 }
-void Scene::text(float x, float y, float size, const std::string& line, unsigned color, float depth)
+void Scene::text(float x, float y, float size, std::string_view line, unsigned color, float depth)
 {
     const float unit = size/49;
     const float skew = size > 0.055f ? 0.16f : 0;
@@ -128,11 +129,36 @@ void Scene::draw(const Drum& g, float aspect)
         }
         box({side*.96f,-.04f,-1.48f},{.014f,.54f,.012f},gold);
         cylinder({side*.82f,-.75f,-1.15f},{side*.82f,-.75f,-1.128f},.10f,0x111426,32);
-        for (int j=0; j<5; ++j)
-            cylinder({side*(.66f+j*.07f),.65f,-1.48f},{side*(.66f+j*.07f),.65f,-1.455f},.024f,gold);
+        if (side < 0 || g.pitch.editing)
+            for (int j=0; j<5; ++j)
+                cylinder({side*(.66f+j*.07f),.65f,-1.48f},{side*(.66f+j*.07f),.65f,-1.455f},.024f,gold);
     }
     text(0,.65f,.092f,"OpenTaiko VR",milk);
-    if (aspect > 0)
+    if (!g.pitch.editing)
+    {
+        box({.80f,.645f,-1.47f},{.19f,.052f,.01f},0x131525);
+        text(.80f,.645f,.043f,"X  Pitch",milk,-1.45f);
+    }
+    if (g.pitch.editing)
+    {
+        text(0,.36f,.065f,"STICK PITCH",gold);
+        char value[16];
+        int angle = g.pitch.degrees();
+        std::snprintf(value,sizeof(value),angle == 0 ? "%d deg" : "%+d deg",angle);
+        text(0,.19f,.102f,value,milk);
+        constexpr float span=.60f;
+        box({0,.03f,-1.48f},{span,.006f,.002f},0x73778d);
+        for (int n=-6; n<=6; ++n)
+            box({span*n/6,.03f,-1.475f},{.004f,n%3 ? .014f : .027f,.002f},milk);
+        box({span*angle/StickPitch::Limit,.03f,-1.465f},{.014f,.046f,.004f},cyan);
+        text(-.75f,.03f,.048f,"-30",milk);
+        text(.75f,.03f,.048f,"+30",milk);
+        text(0,-.11f,.043f,"Left stick   < Lower    Raise >",cyan);
+        text(0,-.27f,.049f,"X  Reset     A  Apply     B  Cancel",milk);
+        if (g.pitch.saveFailed) text(0,-.42f,.04f,"Save failed. A to retry",vermilion);
+        else text(0,-.42f,.04f,"Preview only  /  Hits off",gold);
+    }
+    else if (aspect > 0)
     {
         float w=std::min(.92f,.516f*aspect), h=w/aspect;
         for (int corner : {0,1,2,0,2,3})
@@ -171,7 +197,7 @@ void Scene::draw(const Drum& g, float aspect)
             Point p=Head+Point{(h?1.f:-1.f)*(g.rim[h]?.224f:.12f),0,0};
             cylinder(p+Normal*.003f,p+Normal*.004f,g.rim[h]?.016f:.05f,g.rim[h]?0xffffff:vermilion);
         }
-        auto s=g.input.sticks[h];
+        auto s=g.sticks[h];
         if (!s.tracked) continue;
         auto shaft=s.tip-s.base;
         cylinder(s.base-shaft*.3f,s.tip,.012f,0xffdda2);

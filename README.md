@@ -81,6 +81,11 @@ The cabinet displays separate head and rim hit counts. Each contact is designed 
 | A | Toggle the metronome |
 | B | Stop and clear hit counts |
 | Y | Recenter the cabinet |
+| X | Adjust both sticks’ pitch |
+
+### Adjust the stick angle
+
+Press **X** to preview both sticks. Tilt the **left thumbstick** right to raise the tips or left to lower them, in **1° steps** from **−30° to +30°**. Hold to keep adjusting. Press **X** again to preview **0°**, **A** to save or **B** to cancel. Hits are off while adjusting. Lift the tips before playing again.
 
 ### Try a simple rhythm
 

@@ -27,7 +27,8 @@ Key Stroke::update(Stick stick, int hand)
     last = p;
     if (!stick.tracked) { armed=false; return None; }
     float z = dot(p,Normal), before = dot(from,Normal);
-    if (z > .025f) armed = true;
+    // Allow for float rounding when subtracting the world-space drum center.
+    if (z >= .025f-1.e-7f) armed = true;
     if (!armed || z > 0 || before <= 0) return None;
     armed = false;
     // Swept crossing catches fast strikes without relying on a frame inside the drum.
@@ -42,52 +43,95 @@ Key Stroke::update(Stick stick, int hand)
 void Drum::resetTracking()
 {
     input = {};
+    sticks[0] = sticks[1] = {};
     strokes[0] = strokes[1] = {};
+    flash[0] = flash[1] = 0;
     keys = {};
+    tick = false;
     direction = None;
+    syncControls = true;
+    repeat = 0;
 }
 
 void Drum::update(Input next, float dt)
 {
     keys = {};
     tick = false;
+    // Latch held controls across mode changes, recenter and focus loss. A held
+    // Apply or Cancel must not become Enter or Escape on the next frame.
+    bool openOrReset = next.pitch && !input.pitch && !syncControls;
+    bool ok = next.ok && !input.ok && !syncControls;
+    bool back = next.back && !input.back && !syncControls;
+    float magnitude = std::max(std::abs(next.x),std::abs(next.y));
+    Key move = None;
+    if (magnitude < .35f) { direction = None; repeat = 0; }
+    if (magnitude > .65f && direction == None)
+    {
+        direction = std::abs(next.x) > std::abs(next.y) ? (next.x>0 ? Right : Left)
+                                                       : (next.y>0 ? UpArrow : Down);
+        if (!syncControls) move = direction;
+    }
+    input = next;
+    syncControls = false;
+    bool consume = pitch.editing || openOrReset;
+    if (consume)
+    {
+        // Ignore simultaneous gameplay controls on entry. Repeat only a tilt
+        // begun inside the editor, and never carry it into gameplay.
+        int step = 0;
+        if (pitch.editing && !openOrReset && !ok && !back)
+        {
+            if (move == Left || move == Right)
+            {
+                step = move == Right ? 1 : -1;
+                repeat = .45f;
+            }
+            else if (repeat > 0 && (direction == Right ? next.x : -next.x) > .65f)
+            {
+                repeat -= dt;
+                if (repeat <= 0) { step = direction == Right ? 1 : -1; repeat = .10f; }
+            }
+        }
+        else repeat = 0;
+        pitch.adjust(openOrReset,ok,back,step);
+        strokes[0] = strokes[1] = {};
+        flash[0] = flash[1] = 0;
+    }
+    for (int h=0; h<2; ++h) sticks[h] = pitch.pose(next.hands[h]);
+    if (consume) return;
+
     if (dt > .08f) strokes[0] = strokes[1] = {};
     for (int h=0; h<2; ++h)
     {
         flash[h] = std::max(0.f,flash[h]-dt);
-        keys[h] = strokes[h].update(next.sticks[h],h);
+        keys[h] = strokes[h].update(sticks[h],h);
         if (keys[h] == None) continue;
         rim[h] = keys[h]==D || keys[h]==K;
         flash[h] = .10f;
         ++(rim[h] ? ka : don);
     }
-    if (next.back && !input.back)
+    if (back)
     {
         keys[2] = Escape;
         metronome = false;
         don = ka = 0;
     }
-    else if (next.ok && !input.ok)
+    else if (ok)
     {
         keys[2] = Enter;
         metronome = !metronome;
         phase = 0;
         tick = metronome;
     }
-    float magnitude = std::max(std::abs(next.x),std::abs(next.y));
-    if (magnitude < .35f) direction = None;
-    if (magnitude > .65f && direction == None)
+    if (move != None)
     {
-        direction = std::abs(next.x) > std::abs(next.y) ? (next.x>0 ? Right : Left)
-                                                       : (next.y>0 ? UpArrow : Down);
-        keys[3] = direction;
-        tempo = std::clamp(tempo+((direction==Right || direction==UpArrow) ? 5 : -5),40,220);
+        keys[3] = move;
+        tempo = std::clamp(tempo+((move==Right || move==UpArrow) ? 5 : -5),40,220);
     }
     if (metronome)
     {
         phase += dt*tempo/60;
         if (phase>=1) { phase -= std::floor(phase); tick=true; }
     }
-    input = next;
 }
 }

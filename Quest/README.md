@@ -23,6 +23,7 @@ and a short pulse in the striking controller.
 | A | Toggle metronome | Enter |
 | B | Stop and clear counts | Escape |
 | Y | Recenter | Recenter |
+| X | [Stick pitch](#controller-pitch-calibration) | [Stick pitch](#controller-pitch-calibration) |
 
 ## Experimental game host
 
@@ -83,8 +84,8 @@ For interrupted extraction or updates, see [Verify asset extraction and upgrade 
 The host shares the existing game framebuffer with a second GLES context,
 fits the texture to the cabinet and queues HID pulses for the next game
 update. Native Android text-entry dialogs have no VR equivalent yet.
-[Controller pitch calibration](#proposed-controller-pitch-calibration-not-implemented)
-is a proposal, not an available setting or a startup prerequisite.
+Adjust [stick pitch](#controller-pitch-calibration) from a menu before
+starting a song. The editor blocks controller input but does not pause the chart.
 
 ### Verify full-game startup and resume
 
@@ -196,31 +197,27 @@ to a separate location before changing the installation. Verify the backup.
 Do not clear app data, uninstall or delete the app's files to troubleshoot a
 stall. If storage is inaccessible, restore access before attempting a backup.
 
-## Proposed controller pitch calibration (not implemented)
+## Controller pitch calibration
 
-This proposal applies to practice and the experimental host. Neither build
-should be assumed to offer these settings yet.
+Press **X** to open **Stick pitch** on the cabinet. Watch both sticks as you
+move the **left thumbstick** left to lower the tips or right to raise them.
+Flick for **1°** or hold to repeat. Both hands share one angle from **−30°
+to +30°**. The sticks stay **34 cm** long.
 
-### Settings and behavior
+- **X** previews neutral (**0°**). Press **A** to keep it.
+- **A** saves the preview for this app and returns to play. If saving fails,
+  retry with **A** or cancel with **B**.
+- **B** discards the preview and restores the last saved angle.
+- **Y** recenters the cabinet without changing pitch.
 
-- Provide a **Stick pitch** setting with a live preview of both sticks and
-  the signed angle in degrees. Use one offset for both hands, initially **0°**
-  (the existing orientation). Adjust in **1° steps** from **−30° to +30°**,
-  stopping at either limit. Positive pitch raises the tip with a level grip.
-- Provide **Reset** to preview 0°, **Apply** to save the selected angle locally
-  for that app and **Cancel** to restore the previous angle. Restore the saved
-  value on startup; use 0° if the setting is missing or invalid.
-- Rotate each stick about its controller-local pitch axis at the grip. Use the
-  same adjusted pose and **34 cm** tip position for drawing and hit detection.
-  Do not change tracked grip positions, cabinet placement or drum geometry.
-- Suppress strikes and gameplay input during calibration. On exit, discard
-  previous tip motion and require each tip to lift at least **2.5 cm** above
-  the surface before it can strike. Preserve the existing controls outside
-  calibration. **Y** recenters the cabinet without changing the saved pitch.
+Practice and the experimental host save their settings separately. Missing or
+invalid settings start at **0°**. Hits and menu actions are disabled during
+preview. After closing the editor, lift each tip at least **2.5 cm** above
+the drum before striking.
 
 ### Acceptance checklist
 
-Run these checks in each build once calibration is implemented:
+Run these checks on a headset in each build:
 
 - [ ] At 0°, both sticks match their original orientation. Check −30°, +30°
   and intermediate angles. Each adjustment changes pitch by 1° without wrapping
@@ -237,13 +234,12 @@ Run these checks in each build once calibration is implemented:
   angle and tip alignment persist. Cancel a different preview and confirm the
   saved angle remains. Reset, apply and restart to verify 0° persists.
 
-### Proposed numerical regression fixtures
+### Numerical regression fixtures
 
-These are deterministic test specifications, not implemented behavior or
-headset results. **Coordinate assumptions pending native inspection:** use a
-right-handed frame in millimeters, +X right, +Y up and −Z forward. Assume the
-neutral stick extends from the grip along local −Z. Positive pitch rotates
-about local +X before applying the tracked grip rotation.
+These are synthetic checks, not headset results. Use a right-handed frame in
+millimeters, +X right, +Y up and −Z forward. The grip is the pivot; the
+rotation below is the tracked controller aim orientation. Neutral extends
+along local −Z. Positive pitch rotates about local +X before applying aim.
 
 For grip position `G`, grip rotation `R` and pitch `p` in degrees, the expected
 world-space tip is `G + R × (0, 340 sin(p), −340 cos(p))`. Convert degrees to
@@ -331,14 +327,6 @@ restored or applied pitch:
    strike and none from the right. Holding both below the surface adds no hits.
 3. Repeat the complete calibration trial with hands reversed. Repeat with
    25.1 mm for the qualifying lift and test both head and rim regions.
-
-### Native evidence needed before implementation
-
-Trace the tracked grip poses, local axes and rotation order for both hands;
-identify where rendering, collision and rearming consume tip positions in
-both builds. Confirm available input bindings and how calibration can isolate
-menu actions from gameplay. Identify app-local storage and lifecycle hooks for
-loading and saving the angle without modifying songs or game data.
 
 ## Host checks
 

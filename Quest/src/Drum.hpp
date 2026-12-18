@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace vr
 {
@@ -26,11 +27,33 @@ struct Stick
     Point base, tip;
     bool tracked=false;
 };
+struct Controller
+{
+    Point grip;
+    Rotation aim;
+    bool tracked=false;
+};
 struct Input
 {
-    Stick sticks[2];
-    bool ok=false, back=false, center=false;
+    Controller hands[2];
+    bool ok=false, back=false, center=false, pitch=false;
     float x=0, y=0;
+};
+
+class StickPitch
+{
+    std::string path;
+    int saved=0, angle=0;
+    Point offset{0,0,-.34f};
+    void preview(int degrees);
+    bool save() const;
+public:
+    static constexpr int Limit=30;
+    bool editing=false, saveFailed=false;
+    explicit StickPitch(const char* filesDir);
+    int degrees() const { return angle; }
+    Stick pose(const Controller& hand) const;
+    void adjust(bool reset, bool apply, bool cancel, int step);
 };
 struct Stroke
 {
@@ -40,8 +63,13 @@ struct Stroke
 };
 struct Drum
 {
+    explicit Drum(const char* filesDir=nullptr) : pitch(filesDir) {}
+    StickPitch pitch;
     Input input;
+    Stick sticks[2];
     Stroke strokes[2];
+    bool syncControls=false;
+    float repeat=0;
     Key direction=None;
     std::array<Key,4> keys{};
     float flash[2]{};

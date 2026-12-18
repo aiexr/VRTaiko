@@ -9,7 +9,8 @@ internal sealed class QuestHost : IDisposable {
 	private nint _app;
 
 	[DllImport("taikoxr")]
-	private static extern nint quest_create(nint environment, nint activity, nint assets);
+	private static extern nint quest_create(nint environment, nint activity, nint assets,
+		[MarshalAs(UnmanagedType.LPUTF8Str)] string? filesDir);
 	[DllImport("taikoxr")]
 	private static extern long quest_frame(nint app, int texture, float aspect);
 	[DllImport("taikoxr")]
@@ -21,7 +22,7 @@ internal sealed class QuestHost : IDisposable {
 		var activityHandle = activity.Handle;
 		var assetsHandle = assets.Handle;
 		try {
-			_app = quest_create(environment, activityHandle, assetsHandle);
+			_app = quest_create(environment, activityHandle, assetsHandle, activity.FilesDir?.AbsolutePath);
 		} catch (DllNotFoundException ex) {
 			throw new DllNotFoundException(
 				"Could not load libtaikoxr.so or one of its dependencies. " +

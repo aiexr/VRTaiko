@@ -9,6 +9,11 @@ static Stick tip(float x, float z)
     return {{}, Head+Point{x,0,0}+Normal*z,true};
 }
 
+static Controller hand(float x, float z)
+{
+    return {tip(x,z).tip+Point{0,0,.34f},{},true};
+}
+
 int main()
 {
     Stroke stroke;
@@ -31,11 +36,11 @@ int main()
 
     Drum g;
     Input next;
-    next.sticks[0]=tip(-.23f,.05f);
-    next.sticks[1]=tip(.03f,.05f);
+    next.hands[0]=hand(-.23f,.05f);
+    next.hands[1]=hand(.03f,.05f);
     g.update(next,.01f);
-    next.sticks[0]=tip(-.23f,-.05f);
-    next.sticks[1]=tip(.03f,-.05f);
+    next.hands[0]=hand(-.23f,-.05f);
+    next.hands[1]=hand(.03f,-.05f);
     next.ok=true;
     next.x=-1;
     g.update(next,.01f);
@@ -55,6 +60,9 @@ int main()
     g.update(next,.01f);
     assert(g.keys[3]==Down);
     g.resetTracking();
+    g.update(next,.01f);
+    for (auto key : g.keys) assert(key==None);
+    g.update({},.01f);
     next.y=0;
     next.x=1;
     g.update(next,.01f);
