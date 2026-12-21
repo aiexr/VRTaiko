@@ -75,10 +75,47 @@ internal class CTci {
 
 	public List<CourseInfo> Courses = new();
 
+	// Read only the references, even when the grouped song itself is cached.
+	internal static IEnumerable<string> ReferencedMaps(string filePath) {
+		try {
+			var data = JsonConvert.DeserializeObject<TciJson>(File.ReadAllText(filePath), ReadSettings);
+			return data?.Courses?.Select(c => c.Single).OfType<string>() ?? Array.Empty<string>();
+		} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+			return Array.Empty<string>();
+		}
+	}
+
 	public CTci(string filePath) {
 		FilePath = Path.GetFullPath(filePath);
 		FolderPath = Path.GetDirectoryName(FilePath)! + Path.DirectorySeparatorChar;
 		FileInfo = new FileInfo(FilePath);
+		if (FileInfo.Extension.Equals(".osu", StringComparison.OrdinalIgnoreCase)) {
+			// Keep each difficulty playable, even when several share a folder or
+			// map to the same slot. Never add uniqueID.json to an osu! library.
+			UniqueID = new CSongUniqueID { filePath = "" };
+			if (FileInfo.Length > OsuImport.MaxChart || FileInfo.LinkTarget != null) return;
+			var map = new COsu(FilePath, metadataOnly: true);
+			if (!map.Playable || OsuImport.FindAudio(FolderPath, map.AudioFilename) is not string audio) return;
+			UniqueID.data.id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(FilePath)));
+			string title = map.Title.Length > 0 ? map.Title : map.TitleUnicode;
+			if (title.Length == 0) title = Path.GetFileNameWithoutExtension(FilePath);
+			TITLE = ParseLocalized(map.Version.Length == 0 ? title : $"{title} [{map.Version}]");
+			ARTIST = map.Artist.Length > 0 ? map.Artist : map.ArtistUnicode;
+			SUBTITLE = ParseLocalized(ARTIST);
+			MAKER = map.Creator;
+			AUDIO = audio;
+			SONGPREVIEW = Math.Max(0, map.PreviewTime) / 1000.0;
+			FIRST_BPM = 60000 / map.TimingPoints[0].MsPerBeat;
+			MIN_BPM = 60000 / map.TimingPoints.Max(t => t.MsPerBeat);
+			MAX_BPM = 60000 / map.TimingPoints.Min(t => t.MsPerBeat);
+			int level = (int)Math.Clamp(Math.Round(map.OverallDifficulty), 1, 10);
+			var slot = level switch { <= 2 => Difficulty.Easy, <= 4 => Difficulty.Normal, <= 6 => Difficulty.Hard, _ => Difficulty.Oni };
+			Courses.Add(new CourseInfo {
+				DifficultyIndex = (int)slot, Level = level, LevelDecimal = level,
+				NotesDesigner = MAKER, OsuFilePath = FilePath,
+			});
+			return;
+		}
 		Parse(filePath);
 		UniqueID = new CSongUniqueID(FolderPath + "uniqueID.json");
 	}
@@ -391,6 +428,7 @@ internal class CTci {
 			double measureMs = tp.MsPerBeat * tp.Meter;
 			double t = tp.OffsetMs;
 			while (t < nextOffset && t <= maxTime) {
+				if (measure >= 100000 || t + measureMs <= t) throw new InvalidDataException("Invalid osu! measure timing.");
 				int timeMs = (int)Math.Round(t);
 				var bl = MakeChip(0x50, timeMs, 0);
 				bl.nIntValue_InternalNumber = measure++;

@@ -73,7 +73,7 @@ internal class CStageConfig : CStage {
 		_model = CConfigOptionBuilder.Build(_hooks);
 	}
 
-	private void tReloadSongs(bool hard) {
+	internal void tReloadSongs(bool hard) {
 		if (OpenTaiko.EnumSongs.IsEnumerating) {
 			OpenTaiko.EnumSongs.Abort();
 			OpenTaiko.actEnumSongs!.DeActivate();

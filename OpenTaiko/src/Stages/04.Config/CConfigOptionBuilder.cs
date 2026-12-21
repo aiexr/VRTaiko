@@ -16,6 +16,7 @@ namespace OpenTaiko;
 public static class CConfigOptionBuilder {
 	// Set by the iOS host to open the native touch drum shape editor.
 	public static Action? iOSTouchShapeEditor;
+	internal static Action<bool>? PickOsu;
 
 	// Settings strings come from the global game translations (Lang/*/lang.json). Anything NOT defined there
 	// (e.g. settings strings authored per-skin) falls back to the active skin's theme translations
@@ -92,6 +93,10 @@ public static class CConfigOptionBuilder {
 		BuildSkinChooser(O, cfg);
 
 		// Songs & Maintenance
+		if (PickOsu is { } pick) {
+			O.Add(CLuaConfigOption.Action_(SYS, secSongs, "Import .osz", "", () => pick(false)));
+			O.Add(CLuaConfigOption.Action_(SYS, secSongs, "Import osu! folder", "", () => pick(true)));
+		}
 		O.Add(CLuaConfigOption.Action_(SYS, secSongs,L("SETTINGS_SYSTEM_RELOADSONG"), L("SETTINGS_SYSTEM_RELOADSONG_DESC"), hooks.ReloadSongs));
 		O.Add(CLuaConfigOption.Action_(SYS, secSongs,L("SETTINGS_SYSTEM_RELOADSONGCACHE"), L("SETTINGS_SYSTEM_RELOADSONGCACHE_DESC"), hooks.HardReloadSongs));
 		O.Add(CLuaConfigOption.Action_(SYS, secSongs,L("SETTINGS_SYSTEM_IMPORTSCOREINI"), L("SETTINGS_SYSTEM_IMPORTSCOREINI_DESC"), hooks.ImportScore));

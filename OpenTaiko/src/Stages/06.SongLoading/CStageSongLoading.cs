@@ -345,7 +345,7 @@ internal class CStageSongLoading : CStage {
 								captured[i] = tct.BuildCtja(i);
 							}
 						}, cts.Token);
-					} else if (strExt is ".optktci" or ".tci") {
+					} else if (strExt is ".optktci" or ".tci" or ".osu") {
 						// TCI individual song: build CTja from osu course.
 						var capturedStr = str;
 						var capturedDiffs = chosenDiffs;

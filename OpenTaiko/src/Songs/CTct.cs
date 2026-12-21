@@ -141,7 +141,7 @@ internal class CTct {
 
 		string chartPath = srcScore.FileInfo.FileAbsolutePath ?? "";
 		string ext = Path.GetExtension(chartPath).ToLowerInvariant();
-		CTja tja = ext is ".optktci" or ".tci"
+		CTja tja = ext is ".optktci" or ".tci" or ".osu"
 			? new CTci(chartPath).BuildCtja(SourceDifficulty)
 			: new CTja(chartPath, srcNode.Compat, (Difficulty)SourceDifficulty, player, loadChart: true);
 

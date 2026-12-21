@@ -205,7 +205,7 @@ namespace OpenTaiko {
 
 				// ── Parse source song ──────────────────────────────────────────
 				string tjaExt = Path.GetExtension(tjaPath).ToLowerInvariant();
-				CTja src = tjaExt is ".optktci" or ".tci"
+				CTja src = tjaExt is ".optktci" or ".tci" or ".osu"
 					? new CTci(tjaPath).BuildCtja(diff)
 					: new CTja(tjaPath, internalNode.Compat, (Difficulty)diff, 0, loadChart: true);
 

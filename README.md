@@ -28,6 +28,12 @@ Use the left thumbstick to navigate, **A** to confirm, **B** to go back and **Y*
 
 *Desktop render with simulated controllers.*
 
-To add songs, close the game and copy each TJA chart and its audio together into `Android/data/dev.opentaiko.quest/files/Songs/` on the headset. Reopen the game.
+## Add songs
+
+In **Settings → System → Songs & Maintenance**, choose **Import .osz** or **Import osu! folder**. Quest copies the charts and their audio. For [osu!(lazer)](https://osu.ppy.sh/wiki/en/Client/Release_stream/Lazer/File_storage), export beatmaps as `.osz` first.
+
+Over USB, drop `.osz` files directly into `Android/data/dev.opentaiko.quest/files/Songs/`. You can also copy folders containing `.osu` or `.tja` charts alongside their audio. Choose **Reload Songs** or reopen the game.
+
+[osu! import limits and desktop drag and drop](Quest/README.md#osu-beatmaps)
 
 Independent fork · [MIT license](LICENSE) · [Credits and redistribution notes](THIRD_PARTY_NOTICES.md)

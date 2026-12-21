@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace OpenTaiko;
 
-// Parses .osu files for osu! Taiko mode (Mode:1).
+// Parses osu!taiko (mode 1) and maps standard hit objects (mode 0) to drum notes.
 internal class COsu {
 	public record struct OsuNote(int TimeMs, int ChannelNo, int Duration);
 
@@ -20,6 +20,11 @@ internal class COsu {
 	public double OverallDifficulty = 5.0;
 	public double SliderMultiplier = 1.4;
 	public bool IsValidTaiko { get; private set; }
+	private bool hasNotes;
+	public bool Playable => IsValidTaiko && hasNotes && OsuImport.IsAudio(AudioFilename)
+		&& TimingPoints.Count > 0 && TimingPoints.Count <= 4096
+		&& TimingPoints.All(t => t.OffsetMs is >= -60000 and <= 7200000 && t.MsPerBeat is >= 10 and <= 60000)
+		&& double.IsFinite(OverallDifficulty) && SliderMultiplier is > 0 and <= 100;
 
 	public List<OsuNote> Notes { get; } = new();
 	public List<OsuTimingPoint> TimingPoints { get; } = new();
@@ -95,7 +100,7 @@ internal class COsu {
 
 	private void Parse(string filePath, bool metadataOnly) {
 		if (!File.Exists(filePath)) return;
-		var lines = File.ReadAllLines(filePath);
+		var lines = File.ReadLines(filePath);
 		string section = "";
 
 		foreach (var rawLine in lines) {
@@ -104,7 +109,6 @@ internal class COsu {
 
 			if (line.StartsWith("[") && line.EndsWith("]")) {
 				section = line;
-				if (metadataOnly && section == "[HitObjects]") break; // parse timing points; skip only notes
 				continue;
 			}
 
@@ -114,7 +118,7 @@ internal class COsu {
 						// Mode 1 = Taiko, Mode 0 = osu! standard (autoconvert to Taiko)
 						if (int.TryParse(v, out int mode)) IsValidTaiko = mode == 0 || mode == 1;
 					});
-					ParseKV(line, "AudioFilename", v => AudioFilename = v);
+					ParseKV(line, "AudioFilename", v => AudioFilename = v.Trim('"'));
 					ParseKV(line, "PreviewTime", v => { if (int.TryParse(v, out int pt)) PreviewTime = pt; });
 					break;
 				case "[Metadata]":
@@ -137,7 +141,11 @@ internal class COsu {
 					ParseTimingPoint(line);
 					break;
 				case "[HitObjects]":
-					if (IsValidTaiko && !metadataOnly) ParseHitObject(line);
+					if (IsValidTaiko) {
+						ParseHitObject(line);
+						hasNotes = Notes.Count > 0;
+						if (metadataOnly && hasNotes) { Notes.Clear(); return; }
+					}
 					break;
 			}
 		}
@@ -150,11 +158,13 @@ internal class COsu {
 		// offset,beatLength,meter,sampleSet,sampleIndex,volume,uninherited,effects
 		var p = line.Split(',');
 		if (p.Length < 2) return;
-		if (!int.TryParse(p[0].Trim(), out int offset)) return;
+		if (!double.TryParse(p[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double ms)
+			|| !double.IsFinite(ms) || ms < int.MinValue || ms > int.MaxValue) return;
+		int offset = (int)Math.Round(ms);
 		if (!double.TryParse(p[1].Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out double beatLen)) return;
 		bool uninherited = p.Length < 7 || p[6].Trim() == "1";
 		if (uninherited) {
-			if (beatLen <= 0) return;
+			if (!double.IsFinite(beatLen) || beatLen <= 0) return;
 			int meter = (p.Length >= 3 && int.TryParse(p[2].Trim(), out int m) && m > 0) ? m : 4;
 			TimingPoints.Add(new OsuTimingPoint(offset, beatLen, meter, true));
 		} else {

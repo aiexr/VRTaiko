@@ -78,6 +78,25 @@ See [Play a song](../README.md#play-a-song) for the menu path and song folder.
 The cabinet displays the game framebuffer and sends drum and menu inputs to
 OpenTaiko. Native Android text dialogs have no VR equivalent yet.
 
+### osu! beatmaps
+
+The game reads loose `.osu` charts in place, with one song list entry per difficulty.
+It supports osu!taiko and an experimental conversion of osu!standard. Catch and
+mania maps are skipped. The level uses Overall Difficulty as an estimate.
+
+- **Quest** — Select a folder on the headset or a set of `.osz` files from
+  **Settings → System → Songs & Maintenance**. The Android picker copies maps
+  and their audio into the game. Run the import again for new songs. If the
+  headset has no compatible picker, use [USB transfer](../README.md#add-songs).
+- **Desktop** — Drop a local osu!stable Songs folder onto the game window to
+  add it to the search path. Dropping `.osz` files imports them into the game's
+  Songs folder. The desktop window and headset picker still need device testing.
+
+Each chart needs a timing point, notes and a matching audio file in the same
+folder. Archives are limited to 256 MiB compressed and unpacked, 4,096 entries,
+128 charts per set and 8 MiB per chart. Imported sets omit videos, storyboards
+and skins. Only use songs you have permission to play.
+
 ### Verify full-game startup and resume
 
 Run these checks on a headset with the experimental `dev.opentaiko.quest`

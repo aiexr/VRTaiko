@@ -41,7 +41,7 @@ namespace OpenTaiko.Android;
 	Theme = "@android:style/Theme.NoTitleBar.Fullscreen",
 	LaunchMode = LaunchMode.SingleTask,
 	ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode)]
-public class MainActivity : Activity
+public partial class MainActivity : Activity
 #if !QUEST
 	, ISurfaceHolderCallback
 #endif
@@ -520,6 +520,7 @@ public class MainActivity : Activity
 
 #if QUEST
 		FDK.Game.HostExitRequested = () => { _exitRequested = true; _running = false; _wake.Set(); };
+		CConfigOptionBuilder.PickOsu = PickOsu;
 		_game = new global::OpenTaiko.OpenTaiko();
 		if (!_running) return;
 		_game.InitWithExternalContext(gl, FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
@@ -679,6 +680,8 @@ public class MainActivity : Activity
 		_running = false;
 		_wake.Set();
 #if QUEST
+		_importStop.Cancel();
+		CConfigOptionBuilder.PickOsu = null;
 		_questStartup?.Join(TimeSpan.FromSeconds(5));
 #else
 		_renderThread?.Join(TimeSpan.FromSeconds(5));

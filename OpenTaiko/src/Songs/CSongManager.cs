@@ -127,7 +127,7 @@ internal class CSongManager {
 	// Song file extensions counted toward the progress total (must match the ones tSongSearchListCreate
 	// turns into nodes and increments nSearchFileCount for).
 	private static readonly HashSet<string> SongFileExtensions = new(StringComparer.OrdinalIgnoreCase) {
-		".tja", ".tci", ".optktci", ".tcm", ".optktcm", ".tct", ".optktct"
+		".tja", ".osu", ".tci", ".optktci", ".tcm", ".optktcm", ".tct", ".optktct"
 	};
 
 	/// <summary>
@@ -140,6 +140,11 @@ internal class CSongManager {
 		var paths = new List<string>();
 		int nonTja = 0;
 		foreach (string root in roots) {
+			// Only the game's own Songs folder is an archive inbox.
+			if (!string.IsNullOrEmpty(OpenTaiko.strEXEFolder) && Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))
+				== Path.GetFullPath(Path.Combine(OpenTaiko.strEXEFolder, "Songs"))) {
+				try { OsuImport.ScanInbox(root); } catch (Exception e) { Trace.TraceWarning(e.Message); }
+			}
 			try { nonTja += CollectCharts(root, paths); } catch (Exception e) { Trace.TraceWarning(e.Message); }
 		}
 		// Each .tja is counted twice, once here and once when the tree build turns it into a node.
@@ -315,7 +320,11 @@ internal class CSongManager {
 		}
 
 		try {
-			foreach (FileInfo fileinfo in info.GetFiles()) {
+			var files = info.GetFiles();
+			// TCI courses already reference their own .osu files.
+			var wrapped = files.Where(f => f.Extension.ToLowerInvariant() is ".tci" or ".optktci")
+				.SelectMany(f => CTci.ReferencedMaps(f.FullName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			foreach (FileInfo fileinfo in files) {
 				SlowOrSuspendSearchTask();      // #27060 中断要求があったら、解除要求が来るまで待機, #PREMOVIE再生中は検索負荷を落とす
 				string strExt = fileinfo.Extension.ToLower();
 
@@ -393,6 +402,23 @@ internal class CSongManager {
 						}
 					}
 					#endregion
+				} else if (strExt == ".osu") {
+					this.nSearchFileCount++;
+					if (wrapped.Contains(fileinfo.Name)) continue;
+					try {
+						var map = new CTci(fileinfo.FullName);
+						if (map.Courses.Count == 0) continue;
+						var node = map.BuildSongListNode();
+						node.rParentNode = nodeParent;
+						node.strBreadcrumbs = nodeParent == null ? fileinfo.FullName : nodeParent.strBreadcrumbs + " > " + fileinfo.FullName;
+						ApplyParentSettings(node, nodeParent);
+						CSongDict.tAddSongNode(node.uniqueId, node);
+						listNodeList.Add(node);
+						nSearchScoreCount++;
+						nSearchSongNodeCount++;
+					} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
+						Trace.TraceWarning($"Skipped osu! map: {ex.Message}");
+					}
 				} else if (strExt.Equals(".optktci") || strExt.Equals(".tci")) {
 					this.nSearchFileCount++;    // enumeration progress (song files parsed so far)
 					string filePath = strBaseFolder + fileinfo.Name;

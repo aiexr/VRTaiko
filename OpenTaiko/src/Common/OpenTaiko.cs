@@ -674,6 +674,59 @@ internal class OpenTaiko : Game {
 				activity.ReleaseUnmanagedResource();
 		}
 	}
+	private Task<int>? osuJob;
+	private bool refreshSongs;
+
+	// File I/O runs off the render thread. Apply notifications and the normal
+	// song refresh on the game thread, outside gameplay and any ongoing scan.
+	internal void ImportOsu(Func<string, int> import) {
+		if (osuJob != null) { LogNotification.PopInfo("Import in progress"); return; }
+		string songs = Path.Combine(strEXEFolder, "Songs");
+		osuJob = Task.Run(() => import(songs));
+		LogNotification.PopInfo("Importing beatmaps...");
+	}
+
+	private static void IncludeSongRoot(string path) {
+		string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, strEXEFolder));
+		if (!ConfigIni.strSongsPath.Split(';', StringSplitOptions.RemoveEmptyEntries)
+			.Any(s => Path.TrimEndingDirectorySeparator(Path.GetFullPath(s, strEXEFolder)) == root))
+			ConfigIni.strSongsPath += ";" + root;
+	}
+
+	private void DropSongs(string[] paths) {
+		var archives = new List<string>();
+		foreach (string path in paths) {
+			if (Directory.Exists(path) && !path.Contains(';')) {
+				IncludeSongRoot(path);
+				refreshSongs = true;
+			} else if (path.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)) archives.Add(path);
+		}
+		if (archives.Count > 0) ImportOsu(songs => archives.Sum(path =>
+			OsuImport.ImportFile(songs, new OsuImport.Source(Path.GetFileName(path), () => File.OpenRead(path)))));
+	}
+
+	private void FinishOsuImport() {
+		if (osuJob is { IsCompleted: true } job) {
+			osuJob = null;
+			try {
+				int count = job.GetAwaiter().GetResult();
+				if (count > 0) {
+					IncludeSongRoot("Songs");
+					LogNotification.PopSuccess($"Imported {count} beatmaps");
+				} else LogNotification.PopInfo("No new playable beatmaps");
+			} catch (Exception e) {
+				Trace.TraceWarning(e.Message);
+				LogNotification.PopWarning("Beatmap import incomplete");
+			}
+			refreshSongs = true;
+		}
+		if (refreshSongs && EnumSongs?.IsSongListEnumCompletelyDone == true &&
+			rCurrentStage?.eStageID is CStage.EStage.Config or CStage.EStage.CUSTOM or CStage.EStage.SongSelect) {
+			refreshSongs = false;
+			stageConfig.tReloadSongs(false);
+		}
+	}
+
 	protected override void OnExiting() {
 		this.tExitProcess();
 		base.OnExiting();
@@ -684,6 +737,7 @@ internal class OpenTaiko : Game {
 	}
 	protected override void Update() {
 		InputManager?.Polling();
+		if (osuJob != null || refreshSongs) FinishOsuImport();
 	}
 
 	protected override void Draw() {
@@ -1599,6 +1653,7 @@ internal class OpenTaiko : Game {
 				// Mobile: use externally-provided input devices (touch) instead of Silk.NET
 				InputManager = new CInputManager(ExternalInputDevices);
 			} else {
+				if (Window_ != null) Window_.FileDrop += DropSongs;
 				InputManager = new CInputManager(Window_!, WindowInput!, OpenTaiko.ConfigIni.bBufferedInputs, true, OpenTaiko.ConfigIni.nControllerDeadzone / 100.0f);
 			}
 			InputManager.SetID(ConfigIni.StableIdToGuid);
