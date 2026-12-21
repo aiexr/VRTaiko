@@ -7,20 +7,52 @@
 
 namespace vr
 {
+SetupPointer SetupPointer::aim(const Controller& hand)
+{
+    // Use the unadjusted aim so changing the stick angle cannot move the cursor.
+    if (!hand.tracked || hand.grip.z <= -1.44f) return {};
+    Point direction=rotate(hand.aim,{0,0,-1});
+    if (direction.z >= -.01f) return {};
+    Point p=hand.grip+direction*((-1.46f-hand.grip.z)/direction.z);
+    if (std::abs(p.x)>.94f || std::abs(p.y+.04f)>.53f) return {};
+    for (int i=0; i<3; ++i)
+    {
+        if (std::abs(p.y-rowY(i))<.067f && std::abs(p.x)<.79f)
+        {
+            if (std::abs(p.x-minusX)<.10f) return {p,true,Action::Less,i};
+            if (std::abs(p.x-plusX)<.10f) return {p,true,Action::More,i};
+            return {p,true,Action::Select,i};
+        }
+        if (std::abs(p.y-actionY)<.06f && std::abs(p.x-actionX(i))<.25f)
+            return {p,true,actions[i]};
+    }
+    return {p,true};
+}
+
 StickPitch::StickPitch(const char* filesDir)
 {
     if (!filesDir || !*filesDir) return;
     path = std::string(filesDir)+"/stick-pitch";
     std::ifstream file(path, std::ios::binary);
-    char buffer[8];
+    char buffer[24];
     file.read(buffer,sizeof(buffer));
     if (!file.eof() || file.bad() || !file.gcount()) return;
-    int value;
+    // Older installations saved just the angle.
     auto end = buffer+file.gcount();
-    auto result = std::from_chars(buffer,end,value);
-    if (result.ec != std::errc{} || result.ptr != end || value < -Limit || value > Limit) return;
-    saved = value;
-    preview(saved);
+    const char* cursor = buffer;
+    std::array<int,3> loaded{};
+    for (int i=0; i<3; ++i)
+    {
+        auto result = std::from_chars(cursor,end,loaded[i]);
+        int limit = i==0 ? Limit : 10;
+        if (result.ec != std::errc{} || loaded[i]<-limit || loaded[i]>limit) return;
+        cursor = result.ptr;
+        if (cursor == end && i==0) break;
+        if (i<2 && (cursor==end || *cursor++!=' ')) return;
+    }
+    if (cursor != end) return;
+    saved = values = loaded;
+    preview();
 }
 
 bool StickPitch::save() const
@@ -30,17 +62,16 @@ bool StickPitch::save() const
     // the external game data, even when the Android host is running.
     auto temp = path+".tmp";
     std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-    file << angle;
+    file << degrees() << ' ' << height() << ' ' << distance();
     file.close();
     if (file && std::rename(temp.c_str(),path.c_str()) == 0) return true;
     std::remove(temp.c_str());
     return false;
 }
 
-void StickPitch::preview(int degrees)
+void StickPitch::preview()
 {
-    angle = std::clamp(degrees,-Limit,Limit);
-    float radians = angle * (3.14159265f/180);
+    float radians = degrees() * (3.14159265f/180);
     offset = {0,.34f*std::sin(radians),-.34f*std::cos(radians)};
 }
 
@@ -52,18 +83,24 @@ Stick StickPitch::pose(const Controller& hand) const
     return {hand.grip,hand.grip+rotate(hand.aim,offset),true};
 }
 
-void StickPitch::adjust(bool reset, bool apply, bool cancel, int step)
+void StickPitch::adjust(bool reset, bool apply, bool cancel, int step, int move)
 {
-    if (!editing) { editing = true; return; }
-    if (cancel) preview(saved);
+    if (!editing) { row = 0; editing = true; return; }
+    if (cancel) { values = saved; preview(); }
     else if (apply)
     {
         if (!save()) { saveFailed = true; return; }
-        saved = angle;
+        saved = values;
     }
     else
     {
-        if (reset || step) preview(reset ? 0 : angle+step);
+        row = std::clamp(row+move,0,2);
+        if (reset || step)
+        {
+            int limit = row==0 ? Limit : 10;
+            values[row] = reset ? 0 : std::clamp(values[row]+step,-limit,limit);
+            preview();
+        }
         return;
     }
     editing = saveFailed = false;

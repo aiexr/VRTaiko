@@ -13,7 +13,6 @@ void Scene::quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alp
 void Scene::text(float x, float y, float size, std::string_view line, unsigned color, float depth)
 {
     const float unit = size/49;
-    const float skew = size > 0.055f ? 0.16f : 0;
     auto width = [&](int index) { return (advance[index]+2)*unit; };
     for (unsigned char c : line)
         if (c >= 32 && c < 128) x -= width(c-32)*0.5f;
@@ -30,7 +29,7 @@ void Scene::text(float x, float y, float size, std::string_view line, unsigned c
                 bool right = corner == 1 || corner == 2;
                 bool low = corner >= 2;
                 float py = low ? bottom : top;
-                vertices.push_back({{(right ? r : l)+(py-y)*skew,py,depth},
+                vertices.push_back({{right ? r : l,py,depth},
                     uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),255,
                     u+(right ? 94/1536.f : 0),v+(low ? 94/576.f : 0)});
             }
@@ -271,30 +270,62 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     }
     if (!g.pitch.editing)
     {
-        box({.80f,.645f,-1.47f},{.19f,.052f,.01f},0x131525);
-        text(.80f,.645f,.043f,"X  Pitch",milk,-1.45f);
+        box({.72f,.645f,-1.47f},{.27f,.052f,.01f},0x131525);
+        text(.72f,.645f,.043f,"X  Drum setup",milk,-1.45f);
     }
     if (g.pitch.editing)
     {
-        text(0,.36f,.065f,"STICK PITCH",gold);
-        char value[16];
-        int angle = g.pitch.degrees();
-        std::snprintf(value,sizeof(value),angle == 0 ? "%d deg" : "%+d deg",angle);
-        text(0,.19f,.102f,value,milk);
-        constexpr float span=.60f;
-        box({0,.03f,-1.48f},{span,.006f,.002f},0x73778d);
-        for (int n=-6; n<=6; ++n)
-            box({span*n/6,.03f,-1.475f},{.004f,n%3 ? .014f : .027f,.002f},milk);
-        box({span*angle/StickPitch::Limit,.03f,-1.465f},{.014f,.046f,.004f},cyan);
-        text(-.75f,.03f,.048f,"-30",milk);
-        text(.75f,.03f,.048f,"+30",milk);
-        text(0,-.11f,.043f,"Left stick   < Lower    Raise >",cyan);
-        text(0,-.27f,.049f,"X  Reset     A  Apply     B  Cancel",milk);
-        if (g.pitch.saveFailed) text(0,-.42f,.04f,"Save failed. A to retry",vermilion);
-        else text(0,-.42f,.04f,"Preview only  /  Hits off",gold);
+        auto hover = [&](Action action,int row=-1) {
+            for (auto& pointer : g.pointers)
+                if (pointer.action==action && pointer.row==row) return true;
+            return false;
+        };
+        text(0,.405f,.062f,"Drum setup",gold);
+        const char* labels[]={"Stick angle","Drum height","Distance"};
+        int values[]={g.pitch.degrees(),g.pitch.height(),g.pitch.distance()};
+        for (int i=0; i<3; ++i)
+        {
+            float y=SetupPointer::rowY(i);
+            bool selected=i==g.pitch.row;
+            box({0,y,-1.49f},{.79f,.058f,.003f},selected || hover(Action::Select,i) ? 0x16435b : 0x21253d);
+            if (selected) box({-.78f,y,-1.48f},{.01f,.058f,.003f},cyan);
+            text(-.39f,y,.048f,labels[i],milk);
+            char value[16];
+            std::snprintf(value,sizeof(value),values[i] ? "%+d %s" : "%d %s",values[i],i ? "cm" : "deg");
+            text(.40f,y,.05f,value,selected ? cyan : milk);
+            for (bool plus : {false,true})
+            {
+                float x=plus ? SetupPointer::plusX : SetupPointer::minusX;
+                bool lit=hover(plus ? Action::More : Action::Less,i);
+                box({x,y,-1.48f},{.095f,.058f,.003f},lit ? gold : selected ? 0x226680 : 0x333951);
+                text(x,y,.052f,plus ? "+" : "-",lit ? 0x131525 : milk);
+            }
+        }
+        const char* buttons[]={g.pitch.saveFailed ? "A  Retry" : "A  Save","B  Cancel","X  Reset"};
+        for (int i=0; i<3; ++i)
+        {
+            float x=SetupPointer::actionX(i);
+            bool lit=hover(SetupPointer::actions[i]);
+            box({x,SetupPointer::actionY,-1.49f},{.25f,.06f,.003f},lit ? gold : i ? 0x21253d : 0x16435b);
+            text(x,SetupPointer::actionY,.043f,buttons[i],lit ? 0x131525 : milk);
+        }
+        if (g.pitch.saveFailed) text(0,-.165f,.032f,"Save failed",vermilion);
+        for (int h=0; h<2; ++h)
+        {
+            auto pointer=g.pointers[h];
+            if (!pointer.visible) continue;
+            Point p=pointer.point;
+            unsigned color=h ? 0xff7358 : cyan;
+            cylinder(g.sticks[h].base,p,.0025f,color,8);
+            cylinder(p,p+Point{0,0,.002f},.019f,color);
+            cylinder(p+Point{0,0,.003f},p+Point{0,0,.004f},.010f,0xffffff);
+        }
     }
     else if (aspect > 0)
     {
+        // The skin uses keyboard labels, including "Press Enter" on boot.
+        box({-.10f,.645f,-1.47f},{.46f,.052f,.01f},0x131525);
+        text(-.10f,.645f,.043f,"A  Enter      B  Back",milk,-1.45f);
         float w=std::min(.92f,.516f*aspect), h=w/aspect;
         for (int corner : {0,1,2,0,2,3})
         {
@@ -304,24 +335,26 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     }
     else
     {
-        text(0,.31f,.066f,"DRUM PRACTICE",gold);
+        text(0,.31f,.066f,"Drum practice",gold);
         text(-.38f,.12f,.078f,"DON   "+std::to_string(g.don),vermilion);
         text(.38f,.12f,.078f,"KA   "+std::to_string(g.ka),cyan);
         text(0,-.08f,.086f,std::to_string(g.tempo)+" BPM",g.metronome ? cyan : milk);
         text(0,-.26f,.043f,g.metronome ? "A   Stop click" : "A   Start click",milk);
-        text(0,-.39f,.039f,"Stick   Tempo      B   Reset      Y   Recenter",milk);
+        text(0,-.36f,.039f,"Stick   Tempo      B   Reset      Y   Recenter",milk);
         if (g.metronome)
             box({0,-.16f,-1.48f},{.61f*(1-g.phase),.012f,.004f},gold);
     }
 
-    box({0,-1.24f,-.89f},{.195f,.31f,.24f},0x361d2a);
-    cylinder(Head-Normal*.54f,Head-Normal*.01f,Rim,0xbb4b24,64);
-    cylinder(Head-Normal*.06f,Head,Rim,0x7d331d,64);
+    Point head=g.pitch.head();
+    float lift=(head.y-Head.y)*.5f;
+    box({0,-1.24f+lift,head.z-.27f},{.195f,.31f+lift,.24f},0x361d2a);
+    cylinder(head-Normal*.54f,head-Normal*.01f,Rim,0xbb4b24,64);
+    cylinder(head-Normal*.06f,head,Rim,0x7d331d,64);
     // A narrow ink edge and an off-centre pool of light on the drumhead.
     // Keep the boundary between cream and cyan exactly at the strike radius.
     constexpr unsigned ink=0x30334b;
-    cylinder(Head,Head+Normal*.001f,Rim,ink,64);
-    Point face=Head+Normal*.002f;
+    cylinder(head,head+Normal*.001f,Rim,ink,64);
+    Point face=head+Normal*.002f;
     Point lit=face+Point{-.012f,0,0}+Up*.014f;
     auto radial=[](int i) {
         float t=6.2831853f*i/64;
@@ -342,14 +375,14 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     for (int i=0; i<48; ++i)
     {
         float t=6.2831853f*i/48;
-        Point p=Head+(Point{std::cos(t),0,0}+Up*std::sin(t))*.246f;
+        Point p=head+(Point{std::cos(t),0,0}+Up*std::sin(t))*.246f;
         cylinder(p,p+Normal*.005f,.006f,0x30334b,8);
     }
     for (int h=0; h<2; ++h)
     {
         if (g.flash[h]>0)
         {
-            Point p=Head+Point{(h?1.f:-1.f)*(g.rim[h]?.224f:.12f),0,0};
+            Point p=head+Point{(h?1.f:-1.f)*(g.rim[h]?.224f:.12f),0,0};
             cylinder(p+Normal*.003f,p+Normal*.004f,g.rim[h]?.016f:.05f,g.rim[h]?0xffffff:vermilion);
         }
         auto s=g.sticks[h];

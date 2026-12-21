@@ -142,7 +142,7 @@ static void strikes(const char* dir, int angle, float x, int hand, float lift, b
 static void preferences(const char* dir)
 {
     auto path=fs::path(dir)/"stick-pitch";
-    for (auto bad : {"","31","-31","7deg","1.0","9999999999999"})
+    for (auto bad : {"","31","-31","7deg","1.0","9999999999999","5 3","5 11 0","5 0 -11","5 1 2x"})
     {
         std::ofstream(path) << bad;
         assert(Drum(dir).pitch.degrees()==0);
@@ -205,12 +205,111 @@ static void preferences(const char* dir)
     assert(!failed.pitch.editing && failed.pitch.degrees()==0);
 }
 
+static void placement(const char* dir)
+{
+    std::ofstream(fs::path(dir)/"stick-pitch") << 0;
+    Drum game(dir);
+    auto select = [&](float y) {
+        game.update({},.01f);
+        Input input;
+        input.y=y;
+        game.update(input,.01f);
+        quiet(game);
+    };
+    press(game,{},&Input::pitch);
+    select(-1);
+    steps(game,{},14);
+    select(-1);
+    steps(game,{},-12);
+    assert(game.pitch.height()==10 && game.pitch.distance()==-10);
+    press(game,{},&Input::pitch);
+    assert(game.pitch.height()==10 && game.pitch.distance()==0);
+    steps(game,{},-5);
+    Point center=Head+Point{0,.10f,.05f};
+    assert(near(game.pitch.head(),center));
+    assert(near(Drum(dir).pitch.head(),Head));
+    press(game,{},&Input::ok);
+    assert(near(Drum(dir).pitch.head(),center));
+    press(game,{},&Input::pitch);
+    select(-1);
+    select(-1);
+    select(1);
+    steps(game,{},-4);
+    assert(game.pitch.height()==6 && game.pitch.distance()==-5);
+    press(game,{},&Input::back);
+    assert(near(game.pitch.head(),center));
+
+    Scene scene;
+    scene.draw(game,16.f/9);
+    assert(std::any_of(scene.vertices.begin(),scene.vertices.end(),[&](Vertex v) {
+        return near(v.position,center+Normal*.001f);
+    }));
+    // Both tips stay above the default plane. Only the raised drum can register.
+    for (float lift : {.04f,-.01f})
+    {
+        auto input=contact(.12f,lift,lift,0);
+        for (auto& hand : input.hands) hand.grip=hand.grip+(center-Head);
+        game.update(input,.01f);
+    }
+    assert(game.keys[0]==F && game.keys[1]==J);
+}
+
+static void laser(const char* dir)
+{
+    std::ofstream(fs::path(dir)/"stick-pitch") << 0;
+    Drum game(dir);
+    Input input;
+    auto aim=[&](int hand,float x,float y) {
+        input={};
+        input.hands[hand]={{x,y,-.25f},{},true};
+        game.update(input,.01f);
+    };
+    auto click=[&](int hand,float x,float y) {
+        aim(hand,x,y);
+        input.trigger[hand]=true;
+        game.update(input,.01f);
+        quiet(game);
+    };
+    using P=SetupPointer;
+    aim(0,P::plusX,P::rowY(0));
+    input.trigger[0]=true;
+    press(game,input,&Input::pitch);
+    game.update(input,.01f);
+    assert(game.pitch.degrees()==0); // Held during entry.
+    click(1,P::plusX,P::rowY(0));
+    for (int i=0; i<60; ++i) game.update(input,.01f);
+    assert(game.pitch.degrees()==1 && game.pointers[1].action==Action::More);
+    click(0,P::minusX,P::rowY(2));
+    assert(game.pitch.row==2 && game.pitch.distance()==-1);
+    click(1,P::plusX,P::rowY(1));
+    assert(game.pitch.row==1 && game.pitch.height()==1);
+    click(0,P::actionX(2),P::actionY);
+    assert(game.pitch.height()==0 && game.pitch.distance()==-1);
+    click(0,-.40f,P::rowY(0));
+    assert(game.pitch.row==0);
+    steps(game,{},2);
+    assert(game.pitch.degrees()==3);
+    click(1,P::actionX(0),P::actionY);
+    assert(!game.pitch.editing && Drum(dir).pitch.degrees()==3);
+    press(game,{},&Input::pitch);
+    click(1,P::minusX,P::rowY(0));
+    click(0,P::actionX(1),P::actionY);
+    assert(!game.pitch.editing && game.pitch.degrees()==3);
+    assert(!P::aim({}).visible);
+    assert(!P::aim({{0,0,0},{0,1,0,0},true}).visible);
+    assert(!P::aim({{1,0,0},{},true}).visible);
+    auto hit=P::aim({{.105f,-.265f,-.46f},{.229753f,0,0,.973249f},true});
+    assert(hit.action==Action::Less && hit.row==0);
+}
+
 int main()
 {
     auto dir="pitch-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     if (!fs::create_directory(dir)) return 1;
     preview(dir.c_str());
     preferences(dir.c_str());
+    placement(dir.c_str());
+    laser(dir.c_str());
     for (int angle : {-30,0,30})
         for (float x : {.06f,.23f,.30f})
             for (int hand : {0,1})

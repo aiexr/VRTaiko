@@ -38,28 +38,47 @@ struct Input
     Controller hands[2];
     bool ok=false, back=false, center=false, pitch=false;
     float x=0, y=0;
+    bool trigger[2]{};
+};
+
+enum class Action { None, Select, Less, More, Save, Cancel, Reset };
+struct SetupPointer
+{
+    static constexpr float rowY(int i) { return .235f-.15f*i; }
+    static constexpr float minusX=.105f, plusX=.69f, actionY=-.255f;
+    static constexpr float actionX(int i) { return (i-1)*.54f; }
+    static constexpr Action actions[]{Action::Save,Action::Cancel,Action::Reset};
+    Point point;
+    bool visible=false;
+    Action action=Action::None;
+    int row=-1;
+    static SetupPointer aim(const Controller& hand);
 };
 
 class StickPitch
 {
     std::string path;
-    int saved=0, angle=0;
+    std::array<int,3> saved{}, values{};
     Point offset{0,0,-.34f};
-    void preview(int degrees);
+    void preview();
     bool save() const;
 public:
     static constexpr int Limit=30;
     bool editing=false, saveFailed=false;
     explicit StickPitch(const char* filesDir);
-    int degrees() const { return angle; }
+    int row=0;
+    int degrees() const { return values[0]; }
+    int height() const { return values[1]; }
+    int distance() const { return values[2]; }
+    Point head() const { return Head+Point{0,height()*.01f,-distance()*.01f}; }
     Stick pose(const Controller& hand) const;
-    void adjust(bool reset, bool apply, bool cancel, int step);
+    void adjust(bool reset, bool apply, bool cancel, int step, int move);
 };
 struct Stroke
 {
     Point last;
     bool armed=false;
-    Key update(Stick stick, int hand);
+    Key update(Stick stick, int hand, Point head=Head);
 };
 // Shared with QuestInstallation.cs. Only the managed host enters these modes.
 enum class InstallPhase : int { Off, Checking, Copying, StorageError, DataError, Starting };
@@ -72,6 +91,7 @@ struct Drum
     StickPitch pitch;
     Input input;
     Stick sticks[2];
+    SetupPointer pointers[2];
     Stroke strokes[2];
     bool syncControls=false;
     float repeat=0;

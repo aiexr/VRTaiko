@@ -20,9 +20,9 @@ Point rotate(Rotation q, Point p)
     return {v.x, v.y, v.z};
 }
 
-Key Stroke::update(Stick stick, int hand)
+Key Stroke::update(Stick stick, int hand, Point head)
 {
-    Point p = stick.tip-Head;
+    Point p = stick.tip-head;
     Point from = last;
     last = p;
     if (!stick.tracked) { armed=false; return None; }
@@ -44,6 +44,7 @@ void Drum::resetTracking()
 {
     input = {};
     sticks[0] = sticks[1] = {};
+    pointers[0] = pointers[1] = {};
     strokes[0] = strokes[1] = {};
     flash[0] = flash[1] = 0;
     keys = {};
@@ -79,6 +80,13 @@ void Drum::update(Input next, float dt)
                                                        : (next.y>0 ? UpArrow : Down);
         if (!syncControls) move = direction;
     }
+    SetupPointer click;
+    for (int h=0; h<2; ++h)
+    {
+        pointers[h] = pitch.editing ? SetupPointer::aim(next.hands[h]) : SetupPointer{};
+        if (!syncControls && !openOrReset && !ok && !back && next.trigger[h] && !input.trigger[h]
+            && click.action==Action::None) click=pointers[h];
+    }
     input = next;
     syncControls = false;
     bool consume = pitch.editing || openOrReset;
@@ -87,7 +95,17 @@ void Drum::update(Input next, float dt)
         // Ignore simultaneous gameplay controls on entry. Repeat only a tilt
         // begun inside the editor, and never carry it into gameplay.
         int step = 0;
-        if (pitch.editing && !openOrReset && !ok && !back)
+        int rowMove = move==Down ? 1 : move==UpArrow ? -1 : 0;
+        if (click.action!=Action::None)
+        {
+            repeat = 0;
+            rowMove = click.row<0 ? 0 : click.row-pitch.row;
+            step = click.action==Action::More ? 1 : click.action==Action::Less ? -1 : 0;
+            ok = click.action==Action::Save;
+            back = click.action==Action::Cancel;
+            openOrReset = click.action==Action::Reset;
+        }
+        else if (pitch.editing && !openOrReset && !ok && !back)
         {
             if (move == Left || move == Right)
             {
@@ -101,7 +119,7 @@ void Drum::update(Input next, float dt)
             }
         }
         else repeat = 0;
-        pitch.adjust(openOrReset,ok,back,step);
+        pitch.adjust(openOrReset,ok,back,step,openOrReset ? 0 : rowMove);
         strokes[0] = strokes[1] = {};
         flash[0] = flash[1] = 0;
     }
@@ -112,7 +130,7 @@ void Drum::update(Input next, float dt)
     for (int h=0; h<2; ++h)
     {
         flash[h] = std::max(0.f,flash[h]-dt);
-        keys[h] = strokes[h].update(sticks[h],h);
+        keys[h] = strokes[h].update(sticks[h],h,pitch.head());
         if (keys[h] == None) continue;
         rim[h] = keys[h]==D || keys[h]==K;
         flash[h] = .10f;

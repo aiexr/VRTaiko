@@ -30,8 +30,9 @@ static XrPath path(XrInstance instance, const char* name)
 struct Controls
 {
     XrActionSet set{};
-    XrAction posture[2]{}, aim[2]{}, center{}, pitch{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
+    XrAction posture[2]{}, aim[2]{}, trigger[2]{}, center{}, pitch{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
     XrSpace hands[2]{}, pointer[2]{};
+    bool pressed[2]{};
 
     void init(XrInstance instance, XrSession session)
     {
@@ -58,6 +59,7 @@ struct Controls
         {
             haptic[h] = bind(h,"pulse","haptic",XR_ACTION_TYPE_VIBRATION_OUTPUT);
             aim[h] = bind(h,"point","aim/pose",XR_ACTION_TYPE_POSE_INPUT);
+            trigger[h] = bind(h,"trigger","trigger/value",XR_ACTION_TYPE_FLOAT_INPUT);
             posture[h] = bind(h,"pose","grip/pose",XR_ACTION_TYPE_POSE_INPUT);
         }
         center = bind(0,"center","y/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
@@ -118,6 +120,9 @@ struct Controls
         auto inv = inverse(rotation(origin.orientation));
         for (int h=0; h<2; ++h)
         {
+            float pull=analog(trigger[h]);
+            pressed[h] = pull >= (pressed[h] ? .35f : .65f);
+            input.trigger[h] = pressed[h];
             XrSpaceLocation grip{XR_TYPE_SPACE_LOCATION}, ray{XR_TYPE_SPACE_LOCATION};
             XR(xrLocateSpace(hands[h],local,time,&grip));
             XR(xrLocateSpace(pointer[h],local,time,&ray));
