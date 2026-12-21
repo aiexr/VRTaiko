@@ -1,0 +1,47 @@
+"""Reject an incomplete full-game package before handing it to the player."""
+
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+
+def verify(apk, expected):
+    entry = apk.getinfo(expected)
+    if not entry.file_size:
+        raise SystemExit(f"Empty file in Quest APK: {expected}")
+
+
+def compare(apk, name, source):
+    if apk.read(name) != Path(source).read_bytes():
+        raise SystemExit(f"Stale file in Quest APK: {name}")
+
+
+with ZipFile(sys.argv[1]) as apk:
+    index = set(apk.read("assets/assets_index.txt").decode("utf-8-sig").splitlines())
+    required = {"__init__/Saves.db3", "CharaScript.lua", "Lang/en/lang.json",
+               "Databases/SongUnlockables.db3", "System/Open-World Memories/SkinConfig.ini",
+               "System/Open-World Memories/Modules/Stages/_boot/Script.lua",
+               "System/Open-World Memories/Modules/Stages/_title/Script.lua",
+               "System/Open-World Memories/Modules/Stages/_boot/Videos/intro.mp4",
+               "System/Open-World Memories/Modules/Stages/_boot/Videos/intro_en.mp4",
+               "System/Open-World Memories/Modules/Stages/regular_song_select/Script.lua"}
+    missing = required - index
+    if missing or not any(name.startswith("Global/") for name in index):
+        raise SystemExit(f"Missing game data in asset index. Check Global/ and {sorted(missing)}")
+    for name in required:
+        verify(apk, "assets/" + name)
+    for name in index:
+        apk.getinfo("assets/" + name)
+    for name in ("_OpenTaiko.Android.dll", "_OpenTaiko.dll", "_FDK.dll", "lua54", "lmdb",
+                 "e_sqlite3", "SkiaSharp", "HarfBuzzSharp", "bass", "bassmix", "bass_fx",
+                 "avcodec", "avformat", "avutil", "swscale", "swresample"):
+        verify(apk, f"lib/arm64-v8a/lib{name}.so")
+    for name in ("libtaikoxr.so", "libopenxr_loader.so"):
+        compare(apk, "lib/arm64-v8a/" + name, "build/lib/arm64-v8a/" + name)
+    compare(apk, "assets/songs.zip", "build/songs.zip")
+    for file in Path("build/game-licenses").glob("*.txt"):
+        compare(apk, "assets/licenses/Android/" + file.name, file)
+    for file in Path(sys.argv[2]).rglob("*"):
+        if file.is_file():
+            compare(apk, "assets/" + file.relative_to(sys.argv[2]).as_posix(), file)
+    print(f"Verified {len(index)} indexed paths, game libraries, starter song and VR assets.")

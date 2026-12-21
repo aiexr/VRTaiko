@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# NativeActivity has no Java or Dex payload. Keep the package limited to the arm64 libraries, resources and verified assets.
+# Build OpenTaiko by default. Only the separate practice app uses NativeActivity alone.
 set -euo pipefail
+practice=false
+if [[ ${1:-} == --practice ]]; then practice=true; shift; fi
+if (( $# > 1 )) || [[ "$practice" == false && ${1:---debug} != --debug ]]; then
+    echo "Usage: $0 [--debug] | --practice [--debug|--release]" >&2
+    exit 1
+fi
 mode=${1:---debug}
 case "$mode" in
     --debug) output=OpenTaiko-Practice.apk ;;
@@ -9,7 +15,7 @@ case "$mode" in
         [[ "$QUEST_KEYSTORE" = /* && -f "$QUEST_KEYSTORE" && "$QUEST_KEY_ALIAS" != androiddebugkey ]] ||
             { echo "Expected a release keystore and non-debug alias" >&2; exit 1; }
         output=OpenTaiko-Practice-release.apk ;;
-    *) echo "Usage: $0 [--debug|--release]" >&2; exit 1 ;;
+    *) echo "Usage: $0 --practice [--debug|--release]" >&2; exit 1 ;;
 esac
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
@@ -52,6 +58,38 @@ for name in NOTICE NOTICE.toolchain; do
     gzip -dc "licenses/$name.gz" | cmp - "$ndk/$name"
     cp "$ndk/$name" "$notices/"
 done
+if [[ "$practice" == false ]]; then
+    skin="../OpenTaiko/System/Open-World Memories"
+    for file in "$skin/SkinConfig.ini" "$skin"/Modules/Stages/{_boot,_title}/Script.lua \
+        ../OpenTaiko/Lang/en/lang.json ../OpenTaiko/Databases/SongUnlockables.db3 \
+        ../OpenTaiko.Android/jniLibs/arm64-v8a/lib{bass,bass_fx,bassmix,avcodec,avformat,avutil,swresample,swscale}.so \
+        build/game-licenses/{bass,bassmix,bass_fx}.txt; do
+        [[ -s "$file" ]] || { echo "Missing $file. Run Quest/prepare-game.sh first." >&2; exit 1; }
+    done
+    mkdir -p build/assets
+    cp -R "$assets/." build/assets/
+    python3 rooftop.py "$stage/songs.zip"
+    mv "$stage/songs.zip" build/songs.zip
+    host=../OpenTaiko.Android
+    if [[ -z ${JAVA_HOME:-} && -x /usr/libexec/java_home ]]; then
+        JAVA_HOME=$(/usr/libexec/java_home)
+    fi
+    : "${JAVA_HOME:?Set JAVA_HOME to the JDK directory}"
+    dotnet build "$host/OpenTaiko.Android.csproj" -c Debug -r android-arm64 \
+        -p:Quest=true -p:UseVendoredFFmpeg=true -p:AndroidSdkDirectory="$sdk" \
+        "-p:JavaSdkDirectory=$JAVA_HOME"
+    apk="$host/bin/Debug/net10.0-android/android-arm64/dev.opentaiko.quest-Signed.apk"
+    "$tools/apksigner" verify --verbose "$apk"
+    "$tools/zipalign" -c 4 "$apk"
+    "$tools/aapt2" dump badging "$apk" > "$stage/badging"
+    grep -q "^package: name='dev.opentaiko.quest'" "$stage/badging"
+    grep -q "^launchable-activity: .*label='OpenTaiko VR'" "$stage/badging"
+    python3 verify-game.py "$apk" "$assets"
+    cp "$apk" "$stage/OpenTaiko-VR.apk"
+    mv "$stage/OpenTaiko-VR.apk" build/
+    echo "Debug game APK verified: $PWD/build/OpenTaiko-VR.apk"
+    exit 0
+fi
 "$tools/aapt2" compile --dir res -o "$stage/resources.zip"
 "$tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" --manifest AndroidManifest.xml \
     -A "$assets" -o "$stage/base.apk" "$stage/resources.zip"
@@ -81,9 +119,6 @@ fi
 "$tools/zipalign" -c -P 16 4 "$apk"
 unzip -q "$apk" 'assets/*' -d "$stage/verified"
 diff -r "$assets" "$stage/verified/assets"
-# The managed Quest host consumes the same verified assets.
-mkdir -p build/assets
-cp -R "$assets/." build/assets/
 mv "$apk" "build/$output"
 if [[ -f "$apk.idsig" ]]; then mv "$apk.idsig" "build/$output.idsig"; fi
 echo "$mode APK verified: $PWD/build/$output"

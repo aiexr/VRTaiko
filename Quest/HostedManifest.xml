@@ -12,7 +12,7 @@
         <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
         <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
     </queries>
-    <application android:label="OpenTaiko VR" android:icon="@mipmap/ic_launcher"
+    <application android:label="OpenTaiko VR" android:icon="@drawable/drum"
         android:hardwareAccelerated="true" android:largeHeap="true" android:allowBackup="false">
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
     </application>

@@ -1,8 +1,8 @@
-OpenTaiko VR Practice
+OpenTaiko VR
 
 Based on OpenTaiko by 0auBSQ and contributors (MIT, OpenTaiko.txt).
 OpenXR setup, rendering, glyph generation and packaging adapt the USC VR
-Quest port of unnamed-sdvx-clone (MIT, USC.txt). Modified for drum practice.
+Quest port of unnamed-sdvx-clone (MIT, USC.txt). Modified for the VR drum and game cabinet.
 https://github.com/0auBSQ/OpenTaiko
 https://github.com/Drewol/unnamed-sdvx-clone
 
