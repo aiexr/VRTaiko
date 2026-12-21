@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+  <title>Express</title>
+  <rect width="320" height="320" fill="#f6bd46"/>
+  <path fill="#ff5c32" d="M0 0h56L0 155ZM175 0h88L0 217v-29Zm145 23v69L0 242Z"/>
+  <path d="M0 268L320 49v271H0Z" fill="#173340"/>
+  <path d="M0 206L250 31Q297 4 310 56L318 173Q320 199 285 202L0 263Z" fill="#fff6d9"/>
+  <path d="M0 219L244 60Q284 32 289 72L293 120L0 241Z" fill="#154156"/>
+  <path d="M1 224L201 107M0 233L201 139" stroke="#28949a" stroke-width="6"/>
+  <path d="M208 61l4 135M122 126l2 91M68 173v55" stroke="#fff6d9" stroke-width="10"/>
+  <path d="M0 249L316 137L317 173L0 256Z" fill="#f3442f"/>
+  <path d="M0 308l320-93M139 320l181-61" stroke="#e8a540" stroke-width="7"/>
+  <g fill="#fff4bc"><circle cx="234" cy="181" r="8"/><circle cx="298" cy="166" r="10"/></g>
+</svg>

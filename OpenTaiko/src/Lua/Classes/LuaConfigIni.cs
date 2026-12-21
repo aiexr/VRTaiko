@@ -7,6 +7,21 @@ namespace OpenTaiko {
 	public class LuaConfigIniFunc : LuaROConfigIniFunc {
 		#region [General variables]
 
+		public bool ArcadeMode {
+			get => OpenTaiko.ConfigIni.ArcadeMode;
+			set => OpenTaiko.ConfigIni.ArcadeMode = value;
+		}
+
+		public bool HitAhead {
+			get => OpenTaiko.ConfigIni.HitAhead;
+			set => OpenTaiko.ConfigIni.HitAhead = value;
+		}
+
+		public bool HorizontalTrack {
+			get => OpenTaiko.ConfigIni.HorizontalTrack;
+			set => OpenTaiko.ConfigIni.HorizontalTrack = value;
+		}
+
 		public override int PlayerCount {
 			get => base.PlayerCount;
 			set {

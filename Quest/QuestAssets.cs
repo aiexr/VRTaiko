@@ -48,7 +48,7 @@ internal static class QuestAssets {
 			try {
 				using var source = open(rel);
 				if (exists && resume && !MatchesPrefix(dst, source, buffer, stop))
-					throw new InvalidDataException($"Interrupted asset {rel} differs from this APK. Back up the file and move it out of the game folder, then reopen OpenTaiko VR to extract a fresh copy.");
+					throw new InvalidDataException($"Interrupted asset {rel} differs from this APK. Back up the file and move it out of the game folder, then reopen VRTaiko to extract a fresh copy.");
 				int count = source.Read(buffer, 0, buffer.Length);
 				if (!exists) Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
 				if (!resume) {

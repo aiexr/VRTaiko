@@ -45,10 +45,10 @@ cp build/xr/jni/arm64-v8a/libopenxr_loader.so build/lib/arm64-v8a/
     -o build/lib/arm64-v8a/libtaikoxr.so build/android/libtaikoxr.so
 assets="$stage/assets"
 notices="$assets/licenses"
-java -Djava.awt.headless=true FontAtlas.java "$assets/type.bin" ../FDK/mplus-1p-medium.ttf
+java -Djava.awt.headless=true FontAtlas.java "$assets/type.bin" Skin/System/Matsuri/RussoOne-Regular.ttf
 echo "0e2b114ffed34f6235c8a4d58fd2488f117a64484ffa3acffdc24390f07be2a9  tatami_mat_diff_1k.jpg" | shasum -a 256 -c -
 cp tatami_mat_diff_1k.jpg "$assets/"
-cp NOTICES.txt licenses/{Apache-2.0,JsonCpp,jnipp,android-jni-wrappers,native_app_glue}.txt "$notices/"
+cp NOTICES.txt licenses/{RussoOne-OFL,Apache-2.0,JsonCpp,jnipp,android-jni-wrappers,native_app_glue}.txt "$notices/"
 cp USC-LICENSE.md "$notices/USC.txt"
 cp ../LICENSE "$notices/OpenTaiko.txt"
 cp ../OpenTaiko/Licenses/mplus-fonts_E.txt "$notices/"
@@ -59,7 +59,7 @@ for name in NOTICE NOTICE.toolchain; do
     cp "$ndk/$name" "$notices/"
 done
 if [[ "$practice" == false ]]; then
-    skin="../OpenTaiko/System/Open-World Memories"
+    skin="Skin/System/Matsuri"
     for file in "$skin/SkinConfig.ini" "$skin"/Modules/Stages/{_boot,_title}/Script.lua \
         ../OpenTaiko/Lang/en/lang.json ../OpenTaiko/Databases/SongUnlockables.db3 \
         ../OpenTaiko.Android/jniLibs/arm64-v8a/lib{bass,bass_fx,bassmix,avcodec,avformat,avutil,swresample,swscale}.so \
@@ -83,7 +83,7 @@ if [[ "$practice" == false ]]; then
     "$tools/zipalign" -c 4 "$apk"
     "$tools/aapt2" dump badging "$apk" > "$stage/badging"
     grep -q "^package: name='dev.opentaiko.quest'" "$stage/badging"
-    grep -q "^launchable-activity: .*label='OpenTaiko VR'" "$stage/badging"
+    grep -q "^launchable-activity: .*label='VRTaiko'" "$stage/badging"
     python3 verify-game.py "$apk" "$assets"
     cp "$apk" "$stage/OpenTaiko-VR.apk"
     mv "$stage/OpenTaiko-VR.apk" build/

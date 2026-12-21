@@ -18,7 +18,7 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 	}
 
 	[PackageFact]
-	public void InstallGameAndLoadBothStarterCharts() {
+	public void InstallGameAndLoadStarterCharts() {
 		using var apk = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_APK")!);
 		using var reader = new StreamReader(apk.GetEntry("assets/assets_index.txt")!.Open());
 		var index = reader.ReadToEnd();
@@ -32,11 +32,18 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 			});
 			QuestStartup.PrepareData(root, "apk", () => index, _ => Assert.Fail("Unexpected reinstall"));
 			Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-			var song = Path.Combine(root, "Songs", "Rooftop", "Rooftop");
-			Assert.True(new FileInfo(song + ".wav").Length > 0);
-			foreach (var (difficulty, don, ka) in new[] { (Difficulty.Easy, 25, 18), (Difficulty.Normal, 42, 32) }) {
+			foreach (var (title, difficulty, don, ka) in new[] {
+				("Rooftop", Difficulty.Easy, 25, 18), ("Rooftop", Difficulty.Normal, 42, 32),
+				("Express", Difficulty.Easy, 29, 17), ("Express", Difficulty.Normal, 47, 29),
+				("Undertow", Difficulty.Easy, 23, 12), ("Undertow", Difficulty.Normal, 28, 27)
+			}) {
+				var folder = Path.Combine(root, "Songs", title);
+				var song = Path.Combine(folder, title);
+				Assert.True(new FileInfo(song + ".wav").Length > 0);
+				Assert.True(new FileInfo(Path.Combine(folder, "cover.png")).Length > 0);
 				var chart = new CTja(song + ".tja", CTja.ETjaCompat.OOS, difficulty, 0, loadChart: true);
 				try {
+					Assert.Equal("cover.png", chart.PREIMAGE);
 					Assert.Equal(don, chart.listChip.Count(c => c.nChannelNo == 0x11));
 					Assert.Equal(ka, chart.listChip.Count(c => c.nChannelNo == 0x12));
 				} finally {

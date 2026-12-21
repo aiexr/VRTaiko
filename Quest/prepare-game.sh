@@ -6,7 +6,7 @@ mkdir -p Quest/build
 tmp=$(mktemp -d "$PWD/Quest/build/dependencies.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 revision=332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f
-dirs=(OpenTaiko/System OpenTaiko/Global OpenTaiko/Lang OpenTaiko/Databases)
+dirs=(OpenTaiko/Lang OpenTaiko/Databases)
 for dir in "${dirs[@]}"; do
     if [[ ! -d "$dir" ]]; then
         git init -q "$tmp/source"

@@ -33,6 +33,10 @@
 
 		#region [General metadata]
 
+		// Separate difficulties can come from different chart files.
+		public string AudioPath => _score == null || string.IsNullOrEmpty(_score.ChartInfo.strBGMFileName)
+			? "" : Path.Combine(_score.FileInfo.FolderAbsolutePath, _score.ChartInfo.strBGMFileName);
+
 		public int Level {
 			get {
 				return _level;

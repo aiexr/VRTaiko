@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+  <title>Rooftop</title>
+  <rect width="320" height="320" fill="#ff713e"/>
+  <circle cx="178" cy="145" r="112" fill="#ffe996"/>
+  <path fill="#ee442e" d="M0 176l38-3v-59h37v54h37v24h49v-29h40v-49h64v46h26V87h29v233H0"/>
+  <path fill="#13364a" d="M0 238l59-13v-76h62v59l107-22V96h47v80l45-9v153H0Z"/>
+  <path stroke="#ffecbb" stroke-width="6" d="M69 161h13m9 0h19m-40 17h23m8 0h11m126-66h9m9 0h9m-27 13h9m9 0h9"/>
+  <path stroke="#13364a" stroke-width="5" d="M89 157V58M61 85l61-16M68 97l48-13M75 108l33-8M250 99V53"/>
+  <path stroke="#ff9752" stroke-width="7" d="M-5 252l330-73M0 290l320-73M36 243v40m54-53v40m54-53v40m54-52v40m56-53v40m55-53v40"/>
+</svg>

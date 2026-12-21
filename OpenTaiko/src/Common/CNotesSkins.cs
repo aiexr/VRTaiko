@@ -149,6 +149,9 @@ internal class CNotesSkinDef {
 	[JsonProperty("GiantNotesScale")]
 	public float GiantNotesScale { get; set; } = 2f;
 
+	[JsonProperty("JudgePop")]
+	public bool JudgePop { get; set; }
+
 	/// <summary>A judges pack's Judge.png frames, one under the other, all as tall: Good, OK, Bad, Ad-Lib, BOOM, then
 	/// Rolls and Combo when 7.</summary>
 	[JsonProperty("JudgeFrames")]

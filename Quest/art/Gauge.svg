@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="56" viewBox="0 0 810 56">
+  <title>Meter with fifty beat divisions</title>
+  <path d="M18 10H794Q802 10 801 20L794 50H3L11 18Q12 10 18 10Z" fill="#254456" stroke="#143648" stroke-width="5"/>
+  <path d="M18 19h772" stroke="#58818b" stroke-width="4"/>
+</svg>

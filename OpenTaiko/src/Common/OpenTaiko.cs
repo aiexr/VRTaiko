@@ -483,7 +483,8 @@ internal class OpenTaiko : Game {
 
 	// Stops, deactivates and releases the charts of every player; a chart that several slots share (.tcm and built
 	// dans) is handled once
-	internal static void tReleaseAllCharts(Action<CTja>? stopChips = null) {
+	internal static void tReleaseAllCharts(Action<CTja>? stopChips = null, bool replay = false) {
+		if (!replay) ConfigIni.Practice = null;
 		for (int i = 0; i < tja.Length; i++) {
 			CTja? chart = tja[i];
 			if (chart == null || Array.IndexOf(tja, chart) < i) continue;
@@ -1018,7 +1019,7 @@ internal class OpenTaiko : Game {
 						switch (this.nDrawLoopReturnValue) {
 							case (int)EGameplayScreenReturnValue.ReloadAndReplay:
 								#region [ Restart play ]
-								tReleaseAllCharts(chart => chart.tStopAllChips());
+								tReleaseAllCharts(chart => chart.tStopAllChips(), replay: true);
 								UnmountAndChangeStage(stageSongLoading);
 								this.tExecuteGarbageCollection();
 								break;
@@ -1028,6 +1029,8 @@ internal class OpenTaiko : Game {
 							case (int)EGameplayScreenReturnValue.Continue:
 								break;
 
+							// A practice run never enters the score, rewards or replay pipeline.
+							case (int)EGameplayScreenReturnValue.StageCleared when ConfigIni.Practice != null:
 							case (int)EGameplayScreenReturnValue.PerformanceInterrupted:
 								#region [ Play cancelled ]
 								//-----------------------------

@@ -20,7 +20,7 @@ constexpr Point Head{0,-.48f,-.62f}, Normal{0,.8f,.6f}, Up{0,.6f,-.8f};
 constexpr float Skin=.205f, Rim=.258f;
 
 // USB usages consumed by CInputKeyboard_Android.TouchKeyDown.
-enum Key : uint8_t { None=0, D=7, F=9, J=13, K=14, Enter=40, Escape=41,
+enum Key : uint8_t { None=0, D=7, F=9, J=13, K=14, Enter=40, Escape=41, F1=58,
                      Right=79, Left=80, Down=81, UpArrow=82 };
 struct Stick
 {
@@ -39,6 +39,26 @@ struct Input
     bool ok=false, back=false, center=false, pitch=false;
     float x=0, y=0;
     bool trigger[2]{};
+    bool speed=false;
+};
+
+// Six illuminated keys on the two halves of the control deck.
+struct CabinetKey
+{
+    float x;
+    Key key;
+    const char* label;
+    static constexpr float y=-.715f, z=-1.08f, radius=.076f;
+};
+inline constexpr CabinetKey deck[]={
+    {-.88f,Escape,"BACK"}, {-.69f,UpArrow,"UP"}, {-.50f,Down,"DOWN"},
+    {.50f,Left,"-"}, {.69f,Right,"+"}, {.88f,Enter,"OK"}
+};
+struct CabinetPointer
+{
+    Point point;
+    Key key=None;
+    static CabinetPointer aim(const Controller& hand);
 };
 
 enum class Action { None, Select, Less, More, Save, Cancel, Reset };
@@ -82,6 +102,20 @@ struct Stroke
 };
 // Shared with QuestInstallation.cs. Only the managed host enters these modes.
 enum class InstallPhase : int { Off, Checking, Copying, StorageError, DataError, Starting };
+// Borrowed only for a synchronous quest_frame call (QuestLane.cs).
+struct LaneNote { int offset, end, kind; };
+enum class View : int { Arcade, Forward, Horizontal, Ahead };
+struct Track
+{
+    View view=View::Arcade;
+    const LaneNote* notes=nullptr;
+    int count=0, good=0, ok=0, miss=0;
+};
+struct Pulse
+{
+    float amplitude=0;
+    int64_t nanoseconds=0;
+};
 struct Drum
 {
     InstallPhase installation=InstallPhase::Off;
@@ -92,11 +126,16 @@ struct Drum
     Input input;
     Stick sticks[2];
     SetupPointer pointers[2];
+    CabinetPointer deckPointers[2];
+    Track track;
+    int score=-1, combo=0;
+    bool menu=false;
     Stroke strokes[2];
     bool syncControls=false;
     float repeat=0;
     Key direction=None;
     std::array<Key,4> keys{};
+    std::array<Pulse,2> pulses{};
     float flash[2]{};
     bool rim[2]{};
     bool metronome=false;

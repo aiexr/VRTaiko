@@ -30,7 +30,7 @@ static XrPath path(XrInstance instance, const char* name)
 struct Controls
 {
     XrActionSet set{};
-    XrAction posture[2]{}, aim[2]{}, trigger[2]{}, center{}, pitch{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
+    XrAction posture[2]{}, aim[2]{}, trigger[2]{}, center{}, pitch{}, speed{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
     XrSpace hands[2]{}, pointer[2]{};
     bool pressed[2]{};
 
@@ -63,6 +63,7 @@ struct Controls
             posture[h] = bind(h,"pose","grip/pose",XR_ACTION_TYPE_POSE_INPUT);
         }
         center = bind(0,"center","y/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
+        speed = bind(0,"speed","menu/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         pitch = bind(0,"pitch","x/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         ok = bind(1,"confirm","a/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         back = bind(1,"back","b/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
@@ -114,6 +115,7 @@ struct Controls
         input.back = button(back);
         input.ok = button(ok);
         input.center = button(center);
+        input.speed = button(speed);
         input.pitch = button(pitch);
         input.y = analog(stick);
         input.x = analog(horizontal);
@@ -143,6 +145,7 @@ class App
     XrSpace local{};
     XrPosef origin = Identity;
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
+    bool hapticError[2]{};
     bool running = false, anchored = false, exit = false;
     Controls controls;
     std::unique_ptr<Renderer> renderer;
@@ -209,11 +212,15 @@ class App
         if (audio && game.tick) audio->play(2);
         for (int h=0; h<2; ++h)
         {
-            if (!game.keys[h]) continue;
+            const Pulse& pulse=game.pulses[h];
+            if (!pulse.nanoseconds) continue;
             if (audio) audio->play(game.rim[h] ? 1 : 0);
             XrHapticActionInfo action{XR_TYPE_HAPTIC_ACTION_INFO,nullptr,controls.haptic[h]};
-            XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION,nullptr,19000000,XR_FREQUENCY_UNSPECIFIED,.65f};
-            xrApplyHapticFeedback(session,&action,reinterpret_cast<const XrHapticBaseHeader*>(&vibration));
+            XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION,nullptr,pulse.nanoseconds,XR_FREQUENCY_UNSPECIFIED,pulse.amplitude};
+            XrResult result=xrApplyHapticFeedback(session,&action,reinterpret_cast<const XrHapticBaseHeader*>(&vibration));
+            if (result!=XR_SUCCESS && !hapticError[h])
+                LOG("Haptic feedback unavailable on %s controller (%d)",h ? "right" : "left",result);
+            hapticError[h]=result!=XR_SUCCESS;
         }
     }
 
@@ -273,7 +280,7 @@ public:
                                     XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
         XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO,&android};
         info.applicationInfo.apiVersion = XR_MAKE_VERSION(1,0,34);
-        std::snprintf(info.applicationInfo.applicationName,sizeof(info.applicationInfo.applicationName),"OpenTaiko VR");
+        std::snprintf(info.applicationInfo.applicationName,sizeof(info.applicationInfo.applicationName),"VRTaiko");
         info.enabledExtensionCount = 2;
         info.enabledExtensionNames = extensions;
         XR(xrCreateInstance(&info,&instance));
@@ -288,6 +295,17 @@ public:
         XR(xrCreateReferenceSpace(session,&space,&local));
         controls.init(instance,session);
         renderer->createEyes(instance,system,session);
+    }
+
+    int64_t presentGame(GLuint texture, float aspect, int score, int combo, bool menu, Track track)
+    {
+        game.score=score;
+        game.combo=combo;
+        game.menu=menu;
+        game.track=track;
+        auto events=present(texture,aspect);
+        game.track={};
+        return events;
     }
 
     int64_t present(GLuint texture, float ratio, InstallPhase phase=InstallPhase::Off, int percent=0)
@@ -395,11 +413,12 @@ extern "C" vr::App* quest_create(JNIEnv* env, jobject activity, jobject assets, 
     catch (const std::exception& e) { LOG("%s",e.what()); return nullptr; }
 }
 
-extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect)
+extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect, int score, int combo, int menu,
+    vr::View view, const vr::LaneNote* notes, int count, int good, int ok, int miss)
 {
     RestoreContext restore;
     glFinish();
-    try { return app->present(texture,aspect); }
+    try { return app->presentGame(texture,aspect,score,combo,menu!=0,{view,notes,count,good,ok,miss}); }
     catch (const std::exception& e) { LOG("%s",e.what()); return -1; }
 }
 

@@ -280,7 +280,10 @@ internal class CConfigIni : INotifyPropertyChanged {
 	public int nSongSpeed;
 	public const int SongSpeedNormal = 20;
 	public const double SongSpeedScaleFromActual = 20;
-	public double SongPlaybackSpeed => SongSpeedToActual(nSongSpeed);
+	// A single practice run must never change the saved play speed.
+	internal sealed record PracticeRun(int AudioStartMs, int SpeedPercent);
+	internal PracticeRun? Practice { get; set; }
+	public double SongPlaybackSpeed => Practice is { } run ? run.SpeedPercent / 100.0 : SongSpeedToActual(nSongSpeed);
 	public static double SongSpeedToActual(double nSongSpeed) => nSongSpeed / 20.0;
 	public static double SongSpeedFromActual(double actual) => 20.0 * actual;
 
@@ -470,6 +473,8 @@ internal class CConfigIni : INotifyPropertyChanged {
 	public int TokkunSkipMeasures;
 	public int TokkunMashInterval;
 	public bool bTokkunMode = false;
+	public bool ArcadeMode = true;
+	public bool HorizontalTrack, HitAhead;
 	public int[] bJust = new int[5] { 0, 0, 0, 0, 0 };
 
 	public int[] nHitSounds = new int[5] { 0, 0, 0, 0, 0 };
@@ -1595,6 +1600,11 @@ internal class CConfigIni : INotifyPropertyChanged {
 		sw.WriteLine("DrumsTight={0}", this.bTight ? 1 : 0);
 		sw.WriteLine();
 		sw.WriteLine("; ドラム譜面スクロール速度(0:x0.1, 9:x1.0, 14:x1.5,…,1999:x200.0)");
+		if (!ArcadeMode || HorizontalTrack || HitAhead) {
+			sw.WriteLine("ArcadeMode={0}", ArcadeMode ? 1 : 0);
+			sw.WriteLine("HitAhead={0}", HitAhead ? 1 : 0);
+			sw.WriteLine("HorizontalTrack={0}", HorizontalTrack ? 1 : 0);
+		}
 		sw.WriteLine("DrumsScrollSpeed1P={0}", this.nScrollSpeed[0]);
 		sw.WriteLine("DrumsScrollSpeed2P={0}", this.nScrollSpeed[1]);
 		sw.WriteLine("DrumsScrollSpeed3P={0}", this.nScrollSpeed[2]);
@@ -2482,6 +2492,15 @@ internal class CConfigIni : INotifyPropertyChanged {
 				this.JudgeTextDisplayPosition =
 					(EJudgeTextDisplayPosition)CConversion.ParseIntInRange(value, 0, 2,
 						(int)this.JudgeTextDisplayPosition);
+				break;
+			case "ArcadeMode":
+				ArcadeMode = value == "1";
+				break;
+			case "HitAhead":
+				HitAhead = value == "1";
+				break;
+			case "HorizontalTrack":
+				HorizontalTrack = value == "1";
 				break;
 			case "DrumsScrollSpeed":
 			case "DrumsScrollSpeed1P":

@@ -20,7 +20,13 @@ public:
     void draw(const Drum& game, float screenAspect=0, float seconds=0);
 private:
     std::vector<Vertex> background;
+    int good=0, ok=0, miss=0, judgment=0;
+    float judgedAt=0;
+    void track(const Drum& game, float seconds);
     void terrace();
+    void cabinet();
+    void cabinetView(const Drum& game, float aspect, float seconds);
+    void shell(Point center, Point half, float radius, unsigned color);
     void train(float seconds);
     void quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alpha=255);
     void text(float x, float y, float size, std::string_view line, unsigned color, float depth=-1.47f);

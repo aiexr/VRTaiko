@@ -1,4 +1,4 @@
-OpenTaiko VR
+VRTaiko
 
 Based on OpenTaiko by 0auBSQ and contributors (MIT, OpenTaiko.txt).
 OpenXR setup, rendering, glyph generation and packaging adapt the USC VR
@@ -6,7 +6,11 @@ Quest port of unnamed-sdvx-clone (MIT, USC.txt). Modified for the VR drum and ga
 https://github.com/0auBSQ/OpenTaiko
 https://github.com/Drewol/unnamed-sdvx-clone
 
-Menu glyphs from M+ 1p Medium (M+ FONTS PROJECT, mplus-fonts_E.txt).
+The full game includes the Matsuri skin and the original Express, Rooftop
+and Undertow tracks, charts and cover art (MIT).
+Cabinet and menu lettering from Russo One, copyright 2011-2012 Jovanny
+Lemonad, Reserved Font Name Russo (SIL OFL 1.1, RussoOne-OFL.txt).
+Game fallback glyphs from M+ 1p Medium (M+ FONTS PROJECT, mplus-fonts_E.txt).
 Tatami Mat by Charlotte Baglioni, Poly Haven, CC0 1.0.
 https://polyhaven.com/a/tatami_mat
 https://creativecommons.org/publicdomain/zero/1.0/

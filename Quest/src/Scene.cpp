@@ -67,7 +67,7 @@ void Scene::cylinder(Point a, Point b, float radius, unsigned color, int sides)
         return right*(radius*std::cos(angle))+up*(radius*std::sin(angle));
     };
     // Quantize the light per face in cabinet space so both eyes see the
-    // same bands. Vertical lanterns need a horizontal light component.
+    // same bands. Vertical posts need a horizontal light component.
     constexpr Point light{-.48f,.68f,.55f};
     for (int i=0; i<sides; ++i)
     {
@@ -84,9 +84,9 @@ void Scene::cylinder(Point a, Point b, float radius, unsigned color, int sides)
 // depths so the view from the terrace changes naturally as the player leans.
 void Scene::terrace()
 {
-    constexpr unsigned ink=0x211b3b, rail=0x522848, rose=0xff637d;
+    constexpr unsigned ink=0x203e49, rail=0x903c2c, rose=0xff7044;
     constexpr float edge=2.7f;
-    quad({-24,22,-24},{24,22,-24},{24,22,24},{-24,22,24},0x211c50);
+    quad({-24,22,-24},{24,22,-24},{24,22,24},{-24,22,24},0x319ec9);
     for (int wall=0; wall<4; ++wall)
     {
         auto point=[wall](float x,float y,float depth) {
@@ -110,10 +110,10 @@ void Scene::terrace()
                 v.r=zenith>>16; v.g=zenith>>8; v.b=zenith;
             }
         };
-        sky(-24,-3,0x7d4b91,0xff9990);
-        sky(-3,4,0xff9990,0x9151a4);
-        sky(4,14,0x9151a4,0x403076);
-        sky(14,22,0x403076,0x211c50);
+        sky(-24,-3,0x31bdbb,0xfff2bb);
+        sky(-3,4,0xfff2bb,0x9de5de);
+        sky(4,14,0x9de5de,0x60d3e3);
+        sky(14,22,0x60d3e3,0x319ec9);
 
         for (int row=0; row<2; ++row)
         {
@@ -126,10 +126,10 @@ void Scene::terrace()
                 float x=i*step, d=depth+(seed%5)*.22f;
                 float roof=row ? -.8f+.36f*(seed%7) : 1.2f+.51f*(seed%9);
                 float w=step*(.34f+.035f*(seed%5));
-                unsigned facade=row ? 0x39305f : 0x74448c;
+                unsigned facade=row ? 0x388290 : 0x74b7b2;
                 panel(x,-8,d,w,roof+8,facade);
                 panel(x,roof,d,w*.52f,.16f,facade);
-                panel(x,roof-.055f,d-.01f,w,.045f,seed%3 ? 0xb36ca3 : 0x73a9ce);
+                panel(x,roof-.055f,d-.01f,w,.045f,seed%3 ? 0xfcb275 : 0xfff6db);
                 float end=x+(x>0 ? -w : w);
                 quad(point(end,-8,d),point(end,roof,d),point(end,roof,d+.65f),
                      point(end,-8,d+.65f),shade(facade,.76f));
@@ -139,7 +139,7 @@ void Scene::terrace()
                         int window=(seed*(j+3)+k*17+j*j)%13;
                         if (window<7) continue;
                         panel(x+k*w*.58f,roof-.29f-j*.27f,d-.02f,w*.16f,.09f,
-                              row ? (window<10 ? 0x739bc8 : 0xffc781) : 0xc880b6);
+                              row ? (window<10 ? 0xa2e3de : 0xffc781) : 0xfff4cb);
                     }
             }
         }
@@ -163,14 +163,14 @@ void Scene::terrace()
             quad(a,b,b-drop,a-drop,ink);
             Point bulb=(a+b)*.5f-Point{0,.12f,0};
             cylinder(bulb-Point{0,.09f,0},bulb+Point{0,.12f,0},.057f,ink,8);
-            cylinder(bulb-Point{0,.066f,0},bulb+Point{0,.079f,0},.081f,i%2 ? 0xff637d : 0xffdb85,10);
+            cylinder(bulb-Point{0,.066f,0},bulb+Point{0,.079f,0},.081f,i%2 ? 0xff7044 : 0xffdb85,10);
         }
     }
     // The line disappears into the stations before the train loops.
     for (float side : {-1.f,1.f})
     {
-        box({side*10.f,-3.86f,-4.8f},{1.44f,4.14f,.85f},0x2d2851);
-        box({side*10.f,.23f,-4.8f},{1.48f,.036f,.89f},0xc75b8b);
+        box({side*10.f,-3.86f,-4.8f},{1.44f,4.14f,.85f},0x265463);
+        box({side*10.f,.23f,-4.8f},{1.48f,.036f,.89f},0xed693e);
     }
     box({0,-1.03f,-4.8f},{18,.085f,.19f},ink);
     box({0,-1.01f,-4.6f},{18,.012f,.01f},rose);
@@ -183,8 +183,8 @@ void Scene::train(float seconds)
     for (int i=0; i<4; ++i)
     {
         float x=lead+i*1.43f;
-        box({x,-.76f,-4.8f},{.7f,.18f,.13f},0x444878);
-        box({x,-.89f,-4.66f},{.7f,.014f,.01f},0x58d8de);
+        box({x,-.76f,-4.8f},{.7f,.18f,.13f},0xe95136);
+        box({x,-.89f,-4.66f},{.7f,.014f,.01f},0xfff6db);
         for (int j=-3; j<=3; ++j)
         {
             float left=x+j*.185f-.066f;
@@ -194,165 +194,295 @@ void Scene::train(float seconds)
     }
 }
 
-void Scene::draw(const Drum& g, float aspect, float seconds)
+// Rounded shells extruded toward the player. Keep the rear and front faces
+// separate so the cabinet is solid even when viewed from the side.
+void Scene::shell(Point c, Point half, float radius, unsigned color)
 {
-    if (background.empty())
+    Point depth{0,0,half.z};
+    auto edge=[&](int i) {
+        int corner=(i%32)/8;
+        float angle=(corner+(i%8)/7.f)*1.57079633f;
+        return c+Point{(corner==0 || corner==3 ? 1 : -1)*(half.x-radius)+radius*std::cos(angle),
+                       (corner<2 ? 1 : -1)*(half.y-radius)+radius*std::sin(angle),0};
+    };
+    for (int i=0; i<32; ++i)
     {
-        terrace();
-        background.swap(vertices);
+        Point a=edge(i), b=edge(i+1);
+        quad(c+depth,a+depth,b+depth,c+depth,color);
+        quad(c-depth,a-depth,b-depth,c-depth,shade(color,.52f));
+        quad(a-depth,b-depth,b+depth,a+depth,shade(color,a.y>c.y ? .83f : .56f));
     }
-    vertices=background;
-    train(seconds);
-    constexpr unsigned cyan=0x2ee6ef, vermilion=0xf45337, gold=0xffb53a, milk=0xffedc7;
-    // Poly Haven's woven mat covers 1.8 metres per repeat.
-    for (int i : {0,1,2,0,2,3})
+}
+
+void Scene::cabinet()
+{
+    constexpr unsigned ink=0x092332, enamel=0x115366, sea=0x198996, foam=0xffedc7;
+    constexpr unsigned brass=0xe8a046, coral=0xe94829;
+    // A recessed screen inside a deep blue lacquer hull.
+    shell({0,-.35f,-1.84f},{.92f,1.12f,.22f},.32f,ink);
+    shell({0,.035f,-1.79f},{1.08f,.757f,.23f},.155f,enamel);
+    shell({0,.035f,-1.55f},{1.048f,.727f,.043f},.142f,brass);
+    shell({0,.035f,-1.507f},{1.025f,.707f,.016f},.122f,ink);
+    box({0,-.04f,-1.492f},{.938f,.536f,.004f},0x092839);
+
+    // A fan of rays behind the sun, framed by a pair of breaking waves.
+    cylinder({0,.68f,-1.87f},{0,.68f,-1.59f},.319f,ink,64);
+    cylinder({0,.68f,-1.59f},{0,.68f,-1.57f},.302f,brass,64);
+    cylinder({0,.68f,-1.57f},{0,.68f,-1.56f},.282f,foam,64);
+    for (int i=-5; i<=5; ++i)
     {
-        bool right=i==1 || i==2, far=i>=2;
-        vertices.push_back({{right?2.7f:-2.7f,-1.55f,far?-2.7f:2.7f},255,255,255,255,
-                            right?7.f:4.f,far?3.f:0.f});
+        auto ray=[&](float angle,float r) {return Point{r*std::sin(angle),.68f+r*std::cos(angle),-1.554f};};
+        float t=i*.23f;
+        quad(ray(t-.058f,.281f),ray(t+.058f,.281f),ray(t+.058f,.169f),ray(t-.058f,.169f),0xffbe52);
     }
-    box({0,-.48f,-1.78f},{.99f,1.07f,.26f},0x713c28);
-    box({0,.77f,-1.77f},{1.365f,.045f,.32f},0x72391d);
-    box({0,.732f,-1.45f},{1.35f,.014f,.014f},gold);
-    box({0,-.04f,-1.514f},{.94f,.538f,.022f},0x131525);
-    box({0,.645f,-1.78f},{1.02f,.10f,.30f},vermilion);
-    box({0,-.75f,-1.42f},{.99f,.13f,.28f},0x292032);
+    cylinder({0,.68f,-1.55f},{0,.68f,-1.525f},.184f,coral,48);
+
     for (float side : {-1.f,1.f})
     {
-        float x=side*1.14f;
-        box({x,-.40f,-1.77f},{.17f,1.13f,.24f},0x603420);
-        box({x,-.18f,-1.52f},{.16f,.018f,.06f},gold);
-        box({x,.60f,-1.52f},{.16f,.018f,.06f},gold);
-        // Warm ribbed paper lanterns in the cabinet side bays.
-        float pulse=g.flash[side<0 ? 0 : 1]*10;
-        unsigned paper=shade(0xffe3a1,.92f+.08f*pulse);
-        cylinder({x,-.11f,-1.44f},{x,.53f,-1.44f},.084f,0xa5381e,24);
-        for (int n=-9; n<=9; ++n)
-        {
-            float y=.21f+.03f*n;
-            float radius=.157f-.0009f*n*n;
-            cylinder({x,y-.015f,-1.44f},{x,y+.015f,-1.44f},radius,paper,28);
-            cylinder({x,y-.015f,-1.44f},{x,y-.011f,-1.44f},radius+.002f,0xc27d45,28);
-        }
-        box({side*.96f,-.04f,-1.48f},{.014f,.54f,.012f},gold);
-        cylinder({side*.82f,-.75f,-1.15f},{side*.82f,-.75f,-1.128f},.10f,0x111426,32);
-        if (side < 0 || g.pitch.editing || g.installation != InstallPhase::Off)
-            for (int j=0; j<5; ++j)
-                cylinder({side*(.66f+j*.07f),.65f,-1.48f},{side*(.66f+j*.07f),.65f,-1.455f},.024f,gold);
-    }
-    if (g.installation != InstallPhase::Off)
-    {
-        if (g.installFailed())
-        {
-            bool storage=g.installation==InstallPhase::StorageError;
-            text(0,.28f,.063f,storage ? "STORAGE UNAVAILABLE" : "CHECK GAME DATA",gold);
-            text(0,.09f,.044f,storage ? "Free space or restore storage access." : "Check the packaged files and skin.",milk);
-            text(0,-.04f,.041f,"Keep your songs and saves.",milk);
-            text(0,-.25f,.065f,"A  Retry      B  Exit",cyan);
-        }
-        else
-        {
-            bool checking=g.installation==InstallPhase::Checking;
-            bool starting=g.installation==InstallPhase::Starting;
-            text(0,.27f,.063f,checking ? "CHECKING GAME DATA" : starting ? "STARTING GAME" : "INSTALLING GAME DATA",gold);
-            if (!checking)
+        // The stepped bands sweep out from the marquee and curl up at the tips.
+        auto wave=[&](float offset,float width,float z,unsigned color) {
+            auto point=[&](int i,float v) {
+                float t=i/32.f;
+                float y=.753f-.14f*t+.278f*t*t*t*t;
+                return Point{side*(1.51f*t+offset*.28f*t*t+width*v*.28f*t*t),y+(offset+width*v)*t,z};
+            };
+            Point depth{0,0,-.235f};
+            for (int i=0; i<32; ++i)
             {
-                char label[16];
-                std::snprintf(label,sizeof(label),"%d%%",g.percent);
-                text(0,.07f,.084f,label,milk);
-                box({0,-.08f,-1.48f},{.65f,.023f,.003f},0x484961);
-                float half=.65f*g.percent/100;
-                if (half>0) box({half-.65f,-.08f,-1.47f},{half,.023f,.003f},cyan);
+                auto a=point(i,0), b=point(i+1,0), d=point(i,1), e=point(i+1,1);
+                quad(a,b,e,d,color);
+                quad(a,b,b+depth,a+depth,shade(color,.52f));
+                quad(d,e,e+depth,d+depth,shade(color,.85f));
+                if (i==31) quad(b,e,e+depth,b+depth,shade(color,.68f));
             }
-            if (!starting) text(0,-.25f,.041f,"The game will start automatically.",milk);
-        }
-        return;
-    }
-    if (!g.pitch.editing)
-    {
-        box({.72f,.645f,-1.47f},{.27f,.052f,.01f},0x131525);
-        text(.72f,.645f,.043f,"X  Drum setup",milk,-1.45f);
-    }
-    if (g.pitch.editing)
-    {
-        auto hover = [&](Action action,int row=-1) {
-            for (auto& pointer : g.pointers)
-                if (pointer.action==action && pointer.row==row) return true;
-            return false;
         };
-        text(0,.405f,.062f,"Drum setup",gold);
-        const char* labels[]={"Stick angle","Drum height","Distance"};
-        int values[]={g.pitch.degrees(),g.pitch.height(),g.pitch.distance()};
-        for (int i=0; i<3; ++i)
-        {
-            float y=SetupPointer::rowY(i);
-            bool selected=i==g.pitch.row;
-            box({0,y,-1.49f},{.79f,.058f,.003f},selected || hover(Action::Select,i) ? 0x16435b : 0x21253d);
-            if (selected) box({-.78f,y,-1.48f},{.01f,.058f,.003f},cyan);
-            text(-.39f,y,.048f,labels[i],milk);
-            char value[16];
-            std::snprintf(value,sizeof(value),values[i] ? "%+d %s" : "%d %s",values[i],i ? "cm" : "deg");
-            text(.40f,y,.05f,value,selected ? cyan : milk);
-            for (bool plus : {false,true})
-            {
-                float x=plus ? SetupPointer::plusX : SetupPointer::minusX;
-                bool lit=hover(plus ? Action::More : Action::Less,i);
-                box({x,y,-1.48f},{.095f,.058f,.003f},lit ? gold : selected ? 0x226680 : 0x333951);
-                text(x,y,.052f,plus ? "+" : "-",lit ? 0x131525 : milk);
+        wave(-.36f,.36f,-1.51f,ink);
+        wave(-.31f,.27f,-1.499f,sea);
+        wave(-.25f,.135f,-1.488f,0x46d6c9);
+        wave(-.15f,.092f,-1.477f,foam);
+        // Twin drum speakers with concentric rolled rims and slotted grilles.
+        float x=side*1.24f;
+        shell({x,-.15f,-1.83f},{.17f,.896f,.18f},.14f,enamel);
+        shell({x,-.1f,-1.65f},{.126f,.773f,.043f},.12f,ink);
+        for (int j=0; j<5; ++j)
+            shell({x,-.225f-j*.063f,-1.597f},{.085f,.015f,.015f},.013f,j==0 ? foam : sea);
+        auto disc=[&](float r,float z,unsigned color) {
+            cylinder({x,.238f,z-.06f},{x,.238f,z},r,color,40);
+        };
+        disc(.271f,-1.586f,ink);
+        disc(.251f,-1.549f,coral);
+        disc(.231f,-1.525f,brass);
+        disc(.214f,-1.51f,foam);
+        disc(.192f,-1.495f,ink);
+        for (int i=-4; i<=4; ++i)
+            shell({x,.238f+i*.037f,-1.49f},{.173f-.0049f*i*i,.009f,.009f},.008f,enamel);
+        disc(.088f,-1.46f,ink);
+        disc(.065f,-1.45f,brass);
+
+        // Split control wings wrap around the drum, leaving room for the sticks.
+        shell({side*.69f,-.75f,-1.41f},{.373f,.196f,.22f},.175f,ink);
+        shell({side*.69f,-.732f,-1.19f},{.365f,.163f,.015f},.159f,coral);
+        shell({side*.69f,-.715f,-1.164f},{.351f,.142f,.014f},.137f,brass);
+        shell({side*.69f,-.715f,-1.15f},{.342f,.131f,.014f},.13f,enamel);
+        shell({side*.69f,-1.15f,-1.72f},{.213f,.4f,.22f},.075f,enamel);
+        shell({side*.69f,-1.185f,-1.48f},{.159f,.29f,.034f},.07f,ink);
+        for (int j=-1; j<=1; ++j)
+            shell({side*.69f+j*.062f,-1.21f,-1.44f},{.012f,.127f,.009f},.011f,sea);
+    }
+}
+
+// One OpenTaiko lane in two poses. The hit plane is the engine's distance
+// zero. Every other position is measured from it, including the ends of rolls.
+void Scene::track(const Drum& game, float seconds)
+{
+    constexpr unsigned ink=0x071d2c, sky=0x164057, sea=0x0c3547, foam=0xfff5d6;
+    constexpr unsigned red=0xff543e, blue=0x29d8ef, gold=0xffc660;
+    const Track& lane=game.track;
+    bool horizontal=lane.view==View::Horizontal;
+
+    // Open water with a dusk horizon below the note field.
+    for (int i=0; i<4; ++i)
+    {
+        auto wall=[i](float x,float y) {
+            switch(i) {
+                case 0: return Point{x,y,-22};
+                case 1: return Point{22,y,x};
+                case 2: return Point{-x,y,22};
+                default: return Point{-22,y,-x};
             }
-        }
-        const char* buttons[]={g.pitch.saveFailed ? "A  Retry" : "A  Save","B  Cancel","X  Reset"};
-        for (int i=0; i<3; ++i)
-        {
-            float x=SetupPointer::actionX(i);
-            bool lit=hover(SetupPointer::actions[i]);
-            box({x,SetupPointer::actionY,-1.49f},{.25f,.06f,.003f},lit ? gold : i ? 0x21253d : 0x16435b);
-            text(x,SetupPointer::actionY,.043f,buttons[i],lit ? 0x131525 : milk);
-        }
-        if (g.pitch.saveFailed) text(0,-.165f,.032f,"Save failed",vermilion);
-        for (int h=0; h<2; ++h)
-        {
-            auto pointer=g.pointers[h];
-            if (!pointer.visible) continue;
-            Point p=pointer.point;
-            unsigned color=h ? 0xff7358 : cyan;
-            cylinder(g.sticks[h].base,p,.0025f,color,8);
-            cylinder(p,p+Point{0,0,.002f},.019f,color);
-            cylinder(p+Point{0,0,.003f},p+Point{0,0,.004f},.010f,0xffffff);
+        };
+        size_t first=vertices.size();
+        quad(wall(-22,-1.6f),wall(22,-1.6f),wall(22,14),wall(-22,14),sky);
+        for (int j : {2,4,5}) {
+            auto& v=vertices[first+j];
+            v.r=6; v.g=20; v.b=36;
         }
     }
-    else if (aspect > 0)
+    quad({-22,-1.55f,22},{22,-1.55f,22},{22,-1.55f,-22},{-22,-1.55f,-22},ink);
+    quad({-22,14,22},{22,14,22},{22,14,-22},{-22,14,-22},0x061424);
+    for (int i=-12; i<=12; ++i)
     {
-        // The skin uses keyboard labels, including "Press Enter" on boot.
-        box({-.10f,.645f,-1.47f},{.46f,.052f,.01f},0x131525);
-        text(-.10f,.645f,.043f,"A  Enter      B  Back",milk,-1.45f);
-        float w=std::min(.92f,.516f*aspect), h=w/aspect;
-        for (int corner : {0,1,2,0,2,3})
+        float x=i*1.6f;
+        box({x,-1.54f,0},{.007f,.002f,22},sea);
+        box({0,-1.54f,x},{22,.002f,.007f},sea);
+    }
+    // Breakwater lights and the two outer edges of the pier give a fixed
+    // horizon in peripheral vision while the notes travel toward the drum.
+    for (float side : {-1.f,1.f})
+    {
+        constexpr unsigned lamp=0xffdc9a;
+        for (int i=0; i<12; ++i)
         {
-            bool right=corner==1 || corner==2, top=corner>=2;
-            vertices.push_back({{right?w:-w,(top?h:-h)-.04f,-1.48f},255,255,255,255,right?3.f:2.f,top?1.f:0.f});
+            float z=-2-i*1.55f;
+            float x=side*(1.86f+.13f*i);
+            box({x,-.91f,z},{.071f,.64f,.071f},0x09202d);
+            box({x,-.32f,z},{.082f,.067f,.08f},lamp);
+            box({x,-.23f,z},{.097f,.021f,.093f},ink);
+            for (float y : {-.46f,-.98f})
+            {
+                auto rail=Point{x,y,z};
+                auto next=rail+Point{side*.13f,0,-1.55f};
+                quad(rail,next,next+Point{0,.032f,0},rail+Point{0,.032f,0},y<-.5f ? sea : lamp);
+            }
         }
+    }
+    for (int i=0; i<54; ++i)
+    {
+        float x=((i*37)%53-26)*.65f;
+        float z=-4-(i*7%17);
+        box({x+.18f*std::sin(seconds+i),-1.524f,z},{.18f+.08f*(i%6),.006f,.025f},i%3 ? 0x14617a : 0x287789);
+    }
+
+    cylinder({-4.3f,7.6f,-21.2f},{-4.3f,7.6f,-21.1f},1.55f,0xffaf69,48);
+    for (int i=0; i<34; ++i)
+    {
+        float x=i*1.34f-22;
+        float h=.45f+.52f*std::sin(i*2.6f)+.66f*std::cos(i*1.15f);
+        box({x,-1.62f,-20.f},{.7f,1.1f+.62f*h,.46f},0x0a2438);
+        if (i%3==1)
+            box({x,-.61f+.62f*h,-19.5f},{.32f,.04f,.02f},0x32969d);
+    }
+
+    bool onHead=lane.view==View::Forward;
+    Point up=horizontal ? Point{0,1,0} : Up;
+    Point normal=horizontal ? Point{0,0,1} : Normal;
+    Point right{1,0,0};
+    Point cross=horizontal ? up : right;
+    Point target=horizontal ? Point{-.75f,0,-1.72f} :
+        onHead ? game.pitch.head()+Normal*.004f : Point{0,-.263f,-1.03f};
+    // Follow the tilted skin to the far rim, then climb toward the horizon.
+    // Only the notes cross the drum. At offset zero the note and collision
+    // centre share the same in-plane coordinates for every calibration.
+    constexpr float lip=75;
+    auto center=[&](float offset) {
+        if (horizontal) return target+right*(.002f*offset);
+        if (!onHead) return target+Point{0,.00165f,-.0058f}*offset;
+        return target+Up*(Rim*std::min(offset,lip)/lip)
+                     +Point{0,.00114f,-.0042f}*std::max(0.f,offset-lip);
+    };
+    auto strip=[&](float x,float half,float start,float end,float lift,unsigned color) {
+        auto part=[&](float from,float to) {
+            auto a=center(from)+cross*x+normal*lift, b=center(to)+cross*x+normal*lift;
+            quad(a-cross*half,a+cross*half,b+cross*half,b-cross*half,color);
+        };
+        if (onHead && start<lip && end>lip) { part(start,lip); part(lip,end); }
+        else part(start,end);
+    };
+    float width=horizontal ? .172f : onHead ? .329f : .46f;
+    float far=horizontal ? 1100 : 1250;
+    float nearEdge=horizontal ? -130.f : onHead ? lip : -24.f;
+    strip(0,width,nearEdge,far,-.057f,ink);
+    for (float side : {-1.f,1.f})
+    {
+        strip(side*width,.008f,nearEdge,far,-.051f,0xd4dfda);
+        strip(side*width*.92f,.003f,nearEdge,far,-.049f,0x80969d);
+    }
+    auto circle=[&](Point p,float radius,float inner,unsigned color) {
+        auto edge=[&](int i) {
+            float t=i*6.2831853f/36;
+            return right*std::cos(t)+up*std::sin(t);
+        };
+        for (int i=0; i<36; ++i)
+        {
+            Point a=edge(i), b=edge(i+1);
+            quad(p+a*radius,p+b*radius,p+b*inner,p+a*inner,color);
+        }
+    };
+    float radius=horizontal ? .114f : onHead ? .112f : .129f;
+    circle(target,radius,radius-.009f,onHead ? 0xbd8154 : foam);
+    circle(target,radius*.83f,radius*.8f,onHead ? 0xdca46c : 0x71b3bf);
+    for (int i=lane.count-1; i>=0; --i)
+    {
+        auto note=lane.notes[i];
+        if (note.offset>far) continue;
+        float limit=onHead ? -52.f : nearEdge;
+        if (note.end<limit) continue;
+        float start=std::max(limit,float(note.offset));
+        float r=radius*((note.kind==3 || note.kind==4 || note.kind==6) ? 1.04f : .78f);
+        unsigned color=note.kind==2 || note.kind==4 ? blue : note.kind<5 ? red :
+                       note.kind==8 ? 0x465a68 : note.kind==7 ? 0xff9232 : gold;
+        if (note.kind>=5 && note.kind<=7 && note.end>start)
+        {
+            float end=std::min(far,float(note.end));
+            strip(0,r*.69f,start,end,0,foam);
+            strip(0,r*.60f,start,end,.004f,color);
+        }
+        float thickness=onHead ? .004f : .023f;
+        Point p=center(start)+normal*thickness;
+        cylinder(p-normal*thickness,p,r,ink,32);
+        circle(p+normal*.002f,r*.95f,r*.82f,foam);
+        circle(p+normal*.003f,r*.82f,0,color);
+    }
+    auto display=[&](float x,const char* label,int value,unsigned color) {
+        shell({x,.46f,-1.87f},{.34f,.126f,.014f},.045f,ink);
+        text(x,.516f,.042f,label,color,-1.84f);
+        text(x,.414f,.086f,std::to_string(value),foam,-1.84f);
+    };
+    display(-.986f,"SCORE",game.score,gold);
+    display(.986f,"COMBO",game.combo,blue);
+    if (lane.good>good || lane.ok>ok || lane.miss>miss)
+    {
+        judgment=lane.miss>miss ? 3 : lane.ok>ok ? 2 : 1;
+        judgedAt=seconds;
+    }
+    good=lane.good; ok=lane.ok; miss=lane.miss;
+    float t=(seconds-judgedAt)/.32f;
+    if (judgment && t>=0 && t<1)
+    {
+        unsigned color=judgment==1 ? gold : judgment==2 ? blue : red;
+        float r=radius*(1+(.9f-(1-t)*(1-t))*(judgment==1 ? 1.22f : .78f));
+        if (judgment!=3) circle(target+normal*.012f,r,r-.018f*(1-t),color);
+        text(horizontal ? -.50f : -.39f,horizontal ? .255f+t*.061f : -.17f+t*.07f,
+             .076f*(1-.45f*t*t),judgment==1 ? "GOOD" : judgment==2 ? "OK" : "MISS",
+             color,horizontal ? -1.71f : -1.12f);
+    }
+}
+
+void Scene::draw(const Drum& g, float aspect, float seconds)
+{
+    constexpr unsigned cyan=0x2ee6ef, milk=0xffedc7;
+    if (g.track.view!=View::Arcade && g.score>=0 && !g.menu && !g.pitch.editing && g.installation==InstallPhase::Off)
+    {
+        vertices.clear();
+        track(g,seconds);
     }
     else
     {
-        text(0,.31f,.066f,"Drum practice",gold);
-        text(-.38f,.12f,.078f,"DON   "+std::to_string(g.don),vermilion);
-        text(.38f,.12f,.078f,"KA   "+std::to_string(g.ka),cyan);
-        text(0,-.08f,.086f,std::to_string(g.tempo)+" BPM",g.metronome ? cyan : milk);
-        text(0,-.26f,.043f,g.metronome ? "A   Stop click" : "A   Start click",milk);
-        text(0,-.36f,.039f,"Stick   Tempo      B   Reset      Y   Recenter",milk);
-        if (g.metronome)
-            box({0,-.16f,-1.48f},{.61f*(1-g.phase),.012f,.004f},gold);
+        judgment=0;
+        good=g.track.good;
+        ok=g.track.ok;
+        miss=g.track.miss;
+        cabinetView(g,aspect,seconds);
+        if (g.installation!=InstallPhase::Off) return;
     }
-
     Point head=g.pitch.head();
     float lift=(head.y-Head.y)*.5f;
-    box({0,-1.24f+lift,head.z-.27f},{.195f,.31f+lift,.24f},0x361d2a);
+    box({0,-1.24f+lift,head.z-.27f},{.195f,.31f+lift,.24f},0x562b22);
     cylinder(head-Normal*.54f,head-Normal*.01f,Rim,0xbb4b24,64);
     cylinder(head-Normal*.06f,head,Rim,0x7d331d,64);
     // A narrow ink edge and an off-centre pool of light on the drumhead.
     // Keep the boundary between cream and cyan exactly at the strike radius.
-    constexpr unsigned ink=0x30334b;
+    constexpr unsigned ink=0x243f50;
     cylinder(head,head+Normal*.001f,Rim,ink,64);
     Point face=head+Normal*.002f;
     Point lit=face+Point{-.012f,0,0}+Up*.014f;
@@ -376,20 +506,193 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     {
         float t=6.2831853f*i/48;
         Point p=head+(Point{std::cos(t),0,0}+Up*std::sin(t))*.246f;
-        cylinder(p,p+Normal*.005f,.006f,0x30334b,8);
+        cylinder(p,p+Normal*.005f,.006f,0x243f50,8);
     }
     for (int h=0; h<2; ++h)
     {
         if (g.flash[h]>0)
         {
             Point p=head+Point{(h?1.f:-1.f)*(g.rim[h]?.224f:.12f),0,0};
-            cylinder(p+Normal*.003f,p+Normal*.004f,g.rim[h]?.016f:.05f,g.rim[h]?0xffffff:vermilion);
+            cylinder(p+Normal*.003f,p+Normal*.004f,g.rim[h]?.016f:.05f,0xffffff);
         }
         auto s=g.sticks[h];
         if (!s.tracked) continue;
         auto shaft=s.tip-s.base;
         cylinder(s.base-shaft*.3f,s.tip,.012f,0xffdda2);
-        cylinder(s.base-shaft*.27f,s.base+shaft*.11f,.013f,h?vermilion:cyan);
+
     }
+}
+
+void Scene::cabinetView(const Drum& g, float aspect, float seconds)
+{
+    if (background.empty())
+    {
+        terrace();
+        cabinet();
+        background.swap(vertices);
+    }
+    vertices=background;
+    train(seconds);
+    constexpr unsigned cyan=0x2ee6ef, vermilion=0xf45337, gold=0xffb53a, milk=0xffedc7;
+    // Poly Haven's woven mat covers 1.8 metres per repeat.
+    for (int i : {0,1,2,0,2,3})
+    {
+        bool right=i==1 || i==2, far=i>=2;
+        vertices.push_back({{right?2.7f:-2.7f,-1.55f,far?-2.7f:2.7f},255,255,255,255,
+                            right?7.f:4.f,far?3.f:0.f});
+    }
+    for (float side : {-1.f,1.f})
+    {
+        float pulse=g.flash[side<0 ? 0 : 1]*10;
+        if (pulse>0)
+        {
+            float x=side*1.24f;
+            cylinder({x,.238f,-1.449f},{x,.238f,-1.444f},.064f,milk,32);
+            for (int j=0; j<5*pulse; ++j)
+                box({x,-.225f-j*.063f,-1.58f},{.077f,.013f,.002f},milk);
+        }
+    }
+    if (g.installation != InstallPhase::Off)
+    {
+        if (g.installFailed())
+        {
+            bool storage=g.installation==InstallPhase::StorageError;
+            text(0,.28f,.063f,storage ? "STORAGE UNAVAILABLE" : "CHECK GAME DATA",gold);
+            text(0,.09f,.044f,storage ? "Free space or restore storage access." : "Check the packaged files and skin.",milk);
+            text(0,-.04f,.041f,"Keep your songs and saves.",milk);
+            text(0,-.25f,.065f,"A  Retry      B  Exit",cyan);
+        }
+        else
+        {
+            bool checking=g.installation==InstallPhase::Checking;
+            bool starting=g.installation==InstallPhase::Starting;
+            text(0,.27f,.063f,checking ? "CHECKING GAME DATA" : starting ? "STARTING GAME" : "INSTALLING GAME DATA",gold);
+            if (!checking)
+            {
+                char label[16];
+                std::snprintf(label,sizeof(label),"%d%%",g.percent);
+                text(0,.07f,.084f,label,milk);
+                box({0,-.08f,-1.48f},{.65f,.023f,.003f},0x527b81);
+                float half=.65f*g.percent/100;
+                if (half>0) box({half-.65f,-.08f,-1.47f},{half,.023f,.003f},cyan);
+            }
+            if (!starting) text(0,-.25f,.041f,"The game will start automatically.",milk);
+        }
+        return;
+    }
+    if (!g.pitch.editing && aspect>0)
+    {
+        if (g.score>=0)
+        {
+            // Separate raised bezels keep the counters legible outside the note field.
+            auto counter=[&](float x,float w,const char* label,int value,unsigned color) {
+                shell({x,.62f,-1.465f},{w,.078f,.026f},.06f,0xe8a046);
+                shell({x,.62f,-1.435f},{w-.009f,.069f,.012f},.05f,0x10212a);
+                text(x-w+.136f,.62f,.035f,label,color,-1.418f);
+                char digits[16];
+                std::snprintf(digits,sizeof(digits),"%d",value);
+                text(x+.115f,.62f,value>=10000000 ? .056f : .068f,digits,milk,-1.418f);
+            };
+            counter(-.35f,.376f,"SCORE",g.score,gold);
+            counter(.398f,.308f,"COMBO",g.combo,cyan);
+        }
+        for (const auto& b : deck)
+        {
+            bool hover=g.menu && (g.deckPointers[0].key==b.key || g.deckPointers[1].key==b.key);
+            unsigned color=b.key==Enter ? vermilion : b.key==Escape ? gold : 0x73e2df;
+            Point cap{b.x,b.y,b.z};
+            cylinder(cap-Point{0,0,.075f},cap-Point{0,0,.024f},b.radius+.012f,0x0d2029,24);
+            cylinder(cap-Point{0,0,.024f},cap,b.radius,hover ? milk : g.menu ? color : shade(color,.32f),24);
+            if (b.key==UpArrow || b.key==Down)
+            {
+                float dy=b.key==UpArrow ? .025f : -.025f;
+                Point tip{b.x,b.y+dy,b.z+.004f};
+                quad(tip,{b.x+.036f,b.y-dy,b.z+.004f},{b.x-.036f,b.y-dy,b.z+.004f},tip,0x0b222b);
+            }
+            else text(b.x,b.y,b.key==Right || b.key==Left ? .060f : .029f,b.label,0x0b222b,b.z+.004f);
+        }
+        for (int h=0; h<2; ++h)
+        {
+            auto pointer=g.deckPointers[h];
+            if (!g.menu || pointer.key==None) continue;
+            Point p=pointer.point+Point{0,0,.009f};
+            cylinder(g.sticks[h].base,p,.003f,milk,8);
+            cylinder(p,p+Point{0,0,.003f},.012f,0x142c38,12);
+        }
+    }
+    if (!g.pitch.editing && g.score<0)
+    {
+        shell({0,.615f,-1.47f},{.26f,.059f,.01f},.056f,0x115366);
+        text(0,.615f,.043f,"X  Drum setup",milk,-1.45f);
+    }
+    if (g.pitch.editing)
+    {
+        auto hover = [&](Action action,int row=-1) {
+            for (auto& pointer : g.pointers)
+                if (pointer.action==action && pointer.row==row) return true;
+            return false;
+        };
+        text(0,.405f,.062f,"Drum setup",gold);
+        const char* labels[]={"Stick angle","Drum height","Distance"};
+        int values[]={g.pitch.degrees(),g.pitch.height(),g.pitch.distance()};
+        for (int i=0; i<3; ++i)
+        {
+            float y=SetupPointer::rowY(i);
+            bool selected=i==g.pitch.row;
+            box({0,y,-1.49f},{.79f,.058f,.003f},selected || hover(Action::Select,i) ? 0x16435b : 0x1f4855);
+            if (selected) box({-.78f,y,-1.48f},{.01f,.058f,.003f},cyan);
+            text(-.39f,y,.048f,labels[i],milk);
+            char value[16];
+            std::snprintf(value,sizeof(value),values[i] ? "%+d %s" : "%d %s",values[i],i ? "cm" : "deg");
+            text(.40f,y,.05f,value,selected ? cyan : milk);
+            for (bool plus : {false,true})
+            {
+                float x=plus ? SetupPointer::plusX : SetupPointer::minusX;
+                bool lit=hover(plus ? Action::More : Action::Less,i);
+                box({x,y,-1.48f},{.095f,.058f,.003f},lit ? gold : selected ? 0x226680 : 0x396274);
+                text(x,y,.052f,plus ? "+" : "-",lit ? 0x102f39 : milk);
+            }
+        }
+        const char* buttons[]={g.pitch.saveFailed ? "A  Retry" : "A  Save","B  Cancel","X  Reset"};
+        for (int i=0; i<3; ++i)
+        {
+            float x=SetupPointer::actionX(i);
+            bool lit=hover(SetupPointer::actions[i]);
+            box({x,SetupPointer::actionY,-1.49f},{.25f,.06f,.003f},lit ? gold : i ? 0x1f4855 : 0x16435b);
+            text(x,SetupPointer::actionY,.043f,buttons[i],lit ? 0x102f39 : milk);
+        }
+        if (g.pitch.saveFailed) text(0,-.165f,.032f,"Save failed",vermilion);
+        for (int h=0; h<2; ++h)
+        {
+            auto pointer=g.pointers[h];
+            if (!pointer.visible) continue;
+            Point p=pointer.point;
+            unsigned color=milk;
+            cylinder(g.sticks[h].base,p,.0025f,color,8);
+            cylinder(p,p+Point{0,0,.002f},.019f,color);
+            cylinder(p+Point{0,0,.003f},p+Point{0,0,.004f},.010f,0xffffff);
+        }
+    }
+    else if (aspect > 0)
+    {
+        float w=std::min(.92f,.516f*aspect), h=w/aspect;
+        for (int corner : {0,1,2,0,2,3})
+        {
+            bool right=corner==1 || corner==2, top=corner>=2;
+            vertices.push_back({{right?w:-w,(top?h:-h)-.04f,-1.48f},255,255,255,255,right?3.f:2.f,top?1.f:0.f});
+        }
+    }
+    else
+    {
+        text(0,.31f,.066f,"Drum practice",gold);
+        text(-.38f,.12f,.078f,"DON   "+std::to_string(g.don),vermilion);
+        text(.38f,.12f,.078f,"KA   "+std::to_string(g.ka),cyan);
+        text(0,-.08f,.086f,std::to_string(g.tempo)+" BPM",g.metronome ? cyan : milk);
+        text(0,-.26f,.043f,g.metronome ? "A   Stop click" : "A   Start click",milk);
+        text(0,-.36f,.039f,"Stick   Tempo      B   Reset      Y   Recenter",milk);
+        if (g.metronome)
+            box({0,-.16f,-1.48f},{.61f*(1-g.phase),.012f,.004f},gold);
+    }
+
 }
 }

@@ -7,12 +7,14 @@ namespace OpenTaiko.Android;
 /// <summary>Render-thread bridge to the OpenXR context sharing the game's GLES texture.</summary>
 internal sealed class QuestHost : IDisposable {
 	private nint _app;
+	private readonly LaneNote[] notes = new LaneNote[128];
 
 	[DllImport("taikoxr")]
 	private static extern nint quest_create(nint environment, nint activity, nint assets,
 		[MarshalAs(UnmanagedType.LPUTF8Str)] string? filesDir);
 	[DllImport("taikoxr")]
-	private static extern long quest_frame(nint app, int texture, float aspect);
+	private static extern long quest_frame(nint app, int texture, float aspect, int score, int combo, int menu,
+		int view, [In] LaneNote[] notes, int count, int good, int ok, int miss);
 	[DllImport("taikoxr")]
 	private static extern InstallCommand quest_install_frame(nint app, InstallPhase phase, int percent);
 	[DllImport("taikoxr")]
@@ -50,7 +52,18 @@ internal sealed class QuestHost : IDisposable {
 	}
 
 	public bool Present(int texture, float aspect, CInputKeyboard_Android keyboard) {
-		long pulses = quest_frame(_app, texture, aspect);
+		var play = global::OpenTaiko.OpenTaiko.stageGameScreen;
+		bool playing = play != null && global::OpenTaiko.OpenTaiko.rCurrentStage == play;
+		var config = global::OpenTaiko.OpenTaiko.ConfigIni;
+		int view = !playing || config.ArcadeMode ? 0 : config.HorizontalTrack ? 2 : config.HitAhead ? 3 : 1;
+		int count = view != 0 && global::OpenTaiko.OpenTaiko.TJA is { } chart ? LaneNote.Capture(chart, notes) : 0;
+		long pulses = quest_frame(_app, texture, aspect,
+			playing ? play!.CChartScore[0].nScore : -1,
+			playing ? play!.actCombo.nCurrentCombo[0] : 0,
+			!playing || play!.bPAUSE ? 1 : 0, view, notes, count,
+			playing ? play!.nHitCount_ExclAuto.Perfect : 0,
+			playing ? play!.nHitCount_ExclAuto.Great : 0,
+			playing ? play!.nHitCount_ExclAuto.Miss : 0);
 		if (pulses < 0) return false;
 		// Both drumsticks and two menu actions can all land in one frame.
 		for (; pulses != 0; pulses >>= 8) {

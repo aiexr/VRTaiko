@@ -52,7 +52,7 @@ internal sealed class QuestStartup(ThreadStart renderMain, Action resumeRenderin
 		if (!ready) {
 			extract(index);
 			if (MissingData(root, packagedSkins) is string missing)
-				throw new InvalidDataException($"Missing {missing} after extraction. Rebuild OpenTaiko VR with the required game data and skin.");
+				throw new InvalidDataException($"Missing {missing} after extraction. Rebuild VRTaiko with the required game data and skin.");
 		}
 		stop.ThrowIfCancellationRequested();
 		try {
@@ -124,7 +124,7 @@ internal sealed class QuestStartup(ThreadStart renderMain, Action resumeRenderin
 		if (string.IsNullOrWhiteSpace(source) ||
 			compiler.LoadBuffer(Encoding.UTF8.GetBytes(source), "=Script.lua", "t") != LuaStatus.OK) {
 			throw new InvalidDataException($"Invalid Lua in {Path.GetRelativePath(root, path)}. " +
-				"Back up the script, then correct it or move it out of the game folder and reopen OpenTaiko VR to extract the packaged copy.");
+				"Back up the script, then correct it or move it out of the game folder and reopen VRTaiko to extract the packaged copy.");
 		}
 		compiler.Pop(1);
 	}

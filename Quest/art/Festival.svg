@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>Sunrise over the strait</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#1889ae"/><stop offset=".55" stop-color="#83dacb"/><stop offset="1" stop-color="#ffdf95"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#39b7b5"/><stop offset=".48" stop-color="#15788e"/><stop offset="1" stop-color="#0b3852"/>
+    </linearGradient>
+    <g id="cloud" fill="#fff6dc">
+      <path d="M0 0h228q8-10-18-11h-17q1-22-38-20q-18-44-66-12q-36-8-42 23Q7-24 0 0"/>
+      <path d="M-52 0H12M181 0h84M82 13h113" fill="none" stroke="#fff6dc" stroke-linecap="round" stroke-width="6"/>
+    </g>
+    <path id="bird" d="M-21 -5Q-7 -6 0 4Q7 -6 21 -7Q10 -3 0 10Q-9 -2 -21 -5Z" fill="#114963"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1280V471H0Z"/>
+  <circle cx="1001" cy="330" r="136" fill="#fff1bd"/>
+  <circle cx="1001" cy="330" r="124" fill="#ff8257"/>
+  <use xlink:href="#cloud" x="621" y="168" opacity=".85"/>
+  <use xlink:href="#cloud" transform="translate(20 98) scale(1.25)" opacity=".8"/>
+  <use xlink:href="#cloud" transform="translate(1096 223) scale(.93)"/>
+  <use xlink:href="#bird" transform="translate(939 130) rotate(-9)"/>
+  <use xlink:href="#bird" transform="translate(990 151) scale(.68)"/>
+  <use xlink:href="#bird" transform="translate(879 181) scale(.5)"/>
+  <path fill="#75bab1" d="M0 312L175 270L342 332L481 309L615 339L678 337L835 404L934 440L1280 340V488H0Z"/>
+  <path fill="#368a91" d="M0 240L119 314L193 319L378 417L549 390L643 393L824 461H0ZM881 465L1098 397L1193 305L1280 319V470Z"/>
+  <path fill="#18536b" d="M0 365L147 389L280 467H0ZM1044 469L1156 425L1205 419L1280 385V470Z"/>
+  <path fill="url(#sea)" d="M0 462H1280V720H0Z"/>
+  <path fill="#ffe595" d="M901 462h201l-48 10h22l-93 12 82 4-27 7H922l58-10-65-6 42-8Zm49 43h112l-28 7h-90Zm27 18h99l-27 6H940Zm21 12h42l-4 6h-63Zm-51 21h55l-22 6h-69Z"/>
+  <g stroke="#76d8cc" fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M38 485h155m32 0h44m155 14h198m29 0h66m349-13h148M160 535h245m65 2h61m295 5h70m193 10h161"/>
+    <path opacity=".6" d="M-70 588h276m106 27h56m78-30h210m142 27h192m-63 41h119m38-46h326M63 674h523"/>
+  </g>
+  <g transform="translate(906 594) scale(.79)">
+    <path d="M-86-9H88L66 7H-60Z" fill="#0b344b"/>
+    <path d="M-5-18L-4-142Q-24-82-70-18Z" fill="#fff4d7"/>
+    <path d="M3-132L3-18H66Q30-67 3-132Z" fill="#ff693c"/>
+    <path d="M0-9V-150" stroke="#193e53" stroke-width="4"/>
+    <path d="M-2-147L-40-139L-2-134Z" fill="#ff552f"/>
+    <path d="M-111 10H58M-48 18H42" stroke="#95e3d2" stroke-width="4"/>
+  </g>
+  <path d="M0 643l69-10 57 13 179-16 170 38 180 12 230 40H0ZM911 720l121-20 126-41 122-4v65Z" fill="#082f43"/>
+</svg>

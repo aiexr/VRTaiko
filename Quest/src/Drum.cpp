@@ -40,14 +40,30 @@ Key Stroke::update(Stick stick, int hand, Point head)
     return r2 <= Skin*Skin ? (hand ? J : F) : (hand ? K : D);
 }
 
+CabinetPointer CabinetPointer::aim(const Controller& hand)
+{
+    if (!hand.tracked || hand.grip.z<=CabinetKey::z) return {};
+    Point direction=rotate(hand.aim,{0,0,-1});
+    if (direction.z>=-.01f) return {};
+    Point hit=hand.grip+direction*((CabinetKey::z-hand.grip.z)/direction.z);
+    for (const auto& button : deck)
+    {
+        Point delta=hit-Point{button.x,button.y,button.z};
+        if (dot(delta,delta)<=button.radius*button.radius) return {hit,button.key};
+    }
+    return {};
+}
+
 void Drum::resetTracking()
 {
     input = {};
     sticks[0] = sticks[1] = {};
     pointers[0] = pointers[1] = {};
+    deckPointers[0] = deckPointers[1] = {};
     strokes[0] = strokes[1] = {};
     flash[0] = flash[1] = 0;
     keys = {};
+    pulses = {};
     tick = false;
     direction = None;
     syncControls = true;
@@ -57,11 +73,13 @@ void Drum::resetTracking()
 void Drum::update(Input next, float dt)
 {
     keys = {};
+    pulses = {};
     tick = false;
     // Latch held controls across mode changes, recenter and focus loss. A held
     // Apply or Cancel must not become Enter or Escape on the next frame.
     bool openOrReset = next.pitch && !input.pitch && !syncControls;
     bool ok = next.ok && !input.ok && !syncControls;
+    bool speed = next.speed && !input.speed && !syncControls && score>=0 && !menu;
     bool back = next.back && !input.back && !syncControls;
     if (installation != InstallPhase::Off)
     {
@@ -81,12 +99,20 @@ void Drum::update(Input next, float dt)
         if (!syncControls) move = direction;
     }
     SetupPointer click;
+    Key deckKey=None;
     for (int h=0; h<2; ++h)
     {
+        deckPointers[h] = menu && !pitch.editing && !openOrReset
+            ? CabinetPointer::aim(next.hands[h]) : CabinetPointer{};
+        if (!syncControls && !ok && !back && move==None && deckKey==None
+            && next.trigger[h] && !input.trigger[h]) deckKey=deckPointers[h].key;
         pointers[h] = pitch.editing ? SetupPointer::aim(next.hands[h]) : SetupPointer{};
         if (!syncControls && !openOrReset && !ok && !back && next.trigger[h] && !input.trigger[h]
             && click.action==Action::None) click=pointers[h];
     }
+    if (deckKey==Enter) ok=true;
+    else if (deckKey==Escape) back=true;
+    else if (deckKey!=None) move=deckKey;
     input = next;
     syncControls = false;
     bool consume = pitch.editing || openOrReset;
@@ -126,13 +152,21 @@ void Drum::update(Input next, float dt)
     for (int h=0; h<2; ++h) sticks[h] = pitch.pose(next.hands[h]);
     if (consume) return;
 
-    if (dt > .08f) strokes[0] = strokes[1] = {};
+    if (!(dt>0 && dt<=.08f)) strokes[0] = strokes[1] = {};
     for (int h=0; h<2; ++h)
     {
         flash[h] = std::max(0.f,flash[h]-dt);
-        keys[h] = strokes[h].update(sticks[h],h,pitch.head());
+        if (deckKey!=None) { strokes[h]={}; continue; }
+        Point previous=strokes[h].last;
+        Point head=pitch.head();
+        keys[h] = strokes[h].update(sticks[h],h,head);
         if (keys[h] == None) continue;
         rim[h] = keys[h]==D || keys[h]==K;
+        // Tip speed normal to the head includes wrist rotation but ignores
+        // sideways sweeps. Crossing detection has already rejected pose jumps.
+        float speed=dot(previous-strokes[h].last,Normal)/dt;
+        float strength=std::clamp(speed/5.f,0.f,1.f);
+        pulses[h]={.16f+.84f*strength, (rim[h] ? 10000000 : 15000000) + int64_t(strength*8000000)};
         flash[h] = .10f;
         ++(rim[h] ? ka : don);
     }
@@ -149,6 +183,7 @@ void Drum::update(Input next, float dt)
         phase = 0;
         tick = metronome;
     }
+    else if (speed) keys[2]=F1;
     if (move != None)
     {
         keys[3] = move;

@@ -31,7 +31,7 @@ namespace OpenTaiko.Android;
 #endif
 [Activity(
 #if QUEST
-	Label = "OpenTaiko VR",
+	Label = "VRTaiko",
 	Exported = true,
 #else
 	Label = "OpenTaiko",
@@ -522,6 +522,9 @@ public partial class MainActivity : Activity
 		FDK.Game.HostExitRequested = () => { _exitRequested = true; _running = false; _wake.Set(); };
 		CConfigOptionBuilder.PickOsu = PickOsu;
 		_game = new global::OpenTaiko.OpenTaiko();
+		// A previous installation can still have its old skin and saved SkinPath.
+		global::OpenTaiko.OpenTaiko.ConfigIni.strSystemSkinSubfolderFullName =
+			Path.Combine(Directory.GetCurrentDirectory(), "System", "Matsuri") + Path.DirectorySeparatorChar;
 		if (!_running) return;
 		_game.InitWithExternalContext(gl, FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
 		_questGameInitialized = true;

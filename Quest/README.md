@@ -1,4 +1,4 @@
-# OpenTaiko VR for Quest
+# VRTaiko for Quest
 
 ## Build the game
 
@@ -26,12 +26,16 @@ adb install -r Quest/build/OpenTaiko-VR.apk
 ```
 
 The default arm64 build uses the local Android debug key. You can also install
-`Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **OpenTaiko VR** under
+`Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
 **Unknown Sources**. Updates need the same key. Back up songs and saves first.
 
 The Android build reports duplicate native inputs and 16 KB page-size warnings
 for several native dependencies. This is a local test build. Check the target
 device and resolve the library warnings before distributing it.
+
+The Quest build includes the [Matsuri skin](Skin/System/Matsuri). Its [SVG drawings](art/)
+and [sprite and sound generator](matsuri.py) are included here. To regenerate the
+assets, run `python3 Quest/matsuri.py` with Pillow, rsvg-convert and FFmpeg installed.
 
 ## Standalone drum practice
 
@@ -58,7 +62,8 @@ Face forward at a comfortable playing height. Y repositions the cabinet relative
 to the headset. The virtual sticks extend 34 cm from each controller. Strike the
 cream head or cyan rim, then lift the tip at least 2.5 cm above the surface.
 The cabinet shows separate hit counts. Each contact triggers an audio cue, a flash
-and a short pulse in the striking controller.
+and a short pulse in the striking controller. Faster strikes produce stronger
+pulses. Rim taps have a shorter pulse than head taps.
 
 | Input | Practice | OpenTaiko Android host |
 | --- | --- | --- |
@@ -68,15 +73,16 @@ and a short pulse in the striking controller.
 | A | Toggle metronome | Enter |
 | B | Stop and clear counts | Escape |
 | Y | Recenter | Recenter |
+| Left Menu | — | Note speed during play |
 | X | [Drum setup](#drum-setup) | [Drum setup](#drum-setup) |
 
 ## Experimental game host
 
 `dev.opentaiko.quest` runs the Android game on the cabinet. First launch extracts
-the game data, including the boot and title stages and [Rooftop](rooftop.py).
+the game data and [three starter songs](rooftop.py).
 See [Play a song](../README.md#play-a-song) for the menu path and song folder.
-The cabinet displays the game framebuffer and sends drum and menu inputs to
-OpenTaiko. Native Android text dialogs have no VR equivalent yet.
+Arcade mode displays the game framebuffer. With Arcade mode off, the renderer
+uses OpenTaiko’s note positions and judgments to draw the track in 3D. Native Android text dialogs have no VR equivalent yet.
 
 ### osu! beatmaps
 
@@ -85,7 +91,7 @@ It supports osu!taiko and an experimental conversion of osu!standard. Catch and
 mania maps are skipped. The level uses Overall Difficulty as an estimate.
 
 - **Quest** — Select a folder on the headset or a set of `.osz` files from
-  **Settings → System → Songs & Maintenance**. The Android picker copies maps
+  **Settings**. The Android picker copies maps
   and their audio into the game. Run the import again for new songs. If the
   headset has no compatible picker, use [USB transfer](../README.md#add-songs).
 - **Desktop** — Drop a local osu!stable Songs folder onto the game window to
@@ -100,7 +106,7 @@ and skins. Only use songs you have permission to play.
 ### Verify full-game startup and resume
 
 Run these checks on a headset with the experimental `dev.opentaiko.quest`
-host, not OpenTaiko VR Practice. A managed presentation event alone does not
+host, not VRTaiko Metronome. A managed presentation event alone does not
 confirm visible rendering or responsive controls.
 
 - [ ] **Cold launch:** With the host fully stopped, open it and record the
@@ -122,6 +128,16 @@ exact error messages from the headset or Android diagnostics.
 ### Verify the first playable song
 
 Start from the game menu with **Rooftop** or another authorized chart.
+
+- [ ] **Track views** — Try Right to left and both hit points in Toward you.
+  Change the drum height and distance and check that On drum stays centered.
+- [ ] **Haptics** — Compare soft and hard strikes with each hand, then hit
+  with both sticks together. Check for extra pulses after tracking loss.
+- [ ] **Note speed** — Open Menu during a song, cancel a change, then save a
+  map override. Relaunch and verify the setting on each difficulty.
+- [ ] **Song practice** — Preview a section, change speed and confirm that the
+  same passage plays. Pause and restart, then finish the run. Check that no
+  score is saved and normal play starts from the beginning at the original speed.
 
 - [ ] **Select a chart:** Use the left thumbstick and A to navigate to song
   selection and choose the test chart. Confirm its title and intended
@@ -192,7 +208,7 @@ Practice does not require the full game's libraries, skin or song data.
   Press **A** to check again after a repair.
 - **Missing libraries or game data:** Follow the Android host guide above. Use
   authorized arm64 BASS and FFmpeg libraries and an authorized copy of the
-  required game data and skin. Check the listed `OpenTaiko/` directories before
+  required game data. Check `Quest/Skin/` and the listed `OpenTaiko/` directories before
   rebuilding. Adding songs alone does not supply these files.
 - **Startup stalls or the cabinet stays blank:** Record the last reported startup
   stage and the first error in Android diagnostics. If startup stops during file
@@ -347,7 +363,7 @@ The managed startup checks run without external game assets.
 dotnet test OpenTaiko.Tests/OpenTaiko.Tests.csproj --filter FullyQualifiedName~QuestStartupTests
 ```
 
-To test first launch from a built game APK, including Lua validation and both charts, run
+To test first launch from a built game APK, including Lua validation and all six starter charts, run
 
 ```sh
 QUEST_APK="$PWD/Quest/build/OpenTaiko-VR.apk" dotnet test OpenTaiko.Tests/OpenTaiko.Tests.csproj
@@ -355,7 +371,8 @@ QUEST_APK="$PWD/Quest/build/OpenTaiko-VR.apk" dotnet test OpenTaiko.Tests/OpenTa
 
 The full managed suite also reads the upstream English language file, nameplate
 pack and Open-World Memories note and judge sheets. Use the matching [upstream data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko)
-from `prepare-game.sh`.
+for desktop tests. The Quest setup script only fetches the language files and
+databases from that checkout.
 
 ## Sources
 

@@ -406,6 +406,8 @@ internal partial class CStagePlayDrumsScreen : CStagePlayScreenCommon {
 				}
 
 				// TJAPlayer3.Sound管理.tDisableUpdateBufferAutomatically();
+				if (OpenTaiko.ConfigIni.Practice is { AudioStartMs: > 0 } practice)
+					this.tPlayPositionChange(0, practice.AudioStartMs);
 				this._onlEndAnimsDone = false;   // online VS: reset the deferred-clear-anim guard each play
 				base.IsFirstDraw = false;
 			}

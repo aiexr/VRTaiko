@@ -16,6 +16,25 @@ static Controller hand(float x, float z)
 
 int main()
 {
+    for (const auto& key : deck)
+    {
+        Drum cabinet;
+        cabinet.menu=true;
+        Input aim;
+        aim.hands[1]={{key.x,key.y,-.25f},{},true};
+        cabinet.update(aim,.016f);
+        assert(cabinet.deckPointers[1].key==key.key);
+        aim.trigger[1]=true;
+        cabinet.update(aim,.016f);
+        assert(cabinet.keys[key.key==Escape || key.key==Enter ? 2 : 3]==key.key);
+        cabinet.update(aim,.016f);
+        for (auto pulse : cabinet.keys) assert(pulse==None);
+        cabinet.menu=false;
+        cabinet.update({},.016f);
+        cabinet.update(aim,.016f);
+        assert(cabinet.deckPointers[1].key==None);
+        for (auto pulse : cabinet.keys) assert(pulse==None);
+    }
     Stroke stroke;
     assert(stroke.update(tip(0,-.05f),0)==None);
     assert(stroke.update(tip(0,.08f),0)==None);
@@ -34,6 +53,30 @@ int main()
     stroke.update(tip(0,.05f),1);
     assert(stroke.update(tip(0,-.05f),1)==J);
 
+    // Equal inward tip speeds at different refresh rates feel the same.
+    auto strike=[](float speed, float dt, float x, float slide=0) {
+        Drum player;
+        Input input;
+        input.hands[0]=hand(x,.04f);
+        player.update(input,dt);
+        input.hands[0]=hand(x,.002f);
+        player.update(input,dt);
+        input.hands[0]=hand(x+slide,.002f-speed*dt);
+        player.update(input,dt);
+        assert(player.pulses[1].amplitude==0);
+        Pulse pulse=player.pulses[0];
+        player.update(input,dt);
+        assert(player.pulses[0].nanoseconds==0);
+        return pulse;
+    };
+    auto soft=strike(.4f,1.f/90,0), hard=strike(4,1.f/90,0);
+    assert(soft.amplitude>0 && soft.amplitude<hard.amplitude);
+    assert(soft.nanoseconds<hard.nanoseconds);
+    assert(std::abs(hard.amplitude-strike(4,1.f/72,0,.1f).amplitude)<.0001f);
+    assert(strike(4,1.f/90,.23f).nanoseconds<hard.nanoseconds);
+    assert(strike(9,1.f/90,0).amplitude==1);
+    assert(!strike(2,1.f/90,.29f).nanoseconds && !strike(1,.09f,0).nanoseconds);
+
     Drum g;
     Input next;
     next.hands[0]=hand(-.23f,.05f);
@@ -45,6 +88,7 @@ int main()
     next.x=-1;
     g.update(next,.01f);
     assert(g.keys[0]==D && g.keys[1]==J && g.keys[2]==Enter && g.keys[3]==Left);
+    assert(g.pulses[0].amplitude>0 && g.pulses[1].amplitude>0);
     assert(g.don==1 && g.ka==1 && g.tempo==115 && g.metronome && g.tick);
     g.update(next,.01f);
     for (auto key : g.keys) assert(key==None);
@@ -67,6 +111,17 @@ int main()
     next.x=1;
     g.update(next,.01f);
     assert(g.keys[3]==Right);
+    Drum player;
+    Input speed;
+    speed.speed=true;
+    player.update(speed,.01f);
+    assert(player.keys[2]==None);
+    player.score=0;
+    player.update({},.01f);
+    player.update(speed,.01f);
+    assert(player.keys[2]==F1);
+    player.update(speed,.01f);
+    assert(player.keys[2]==None);
     Scene scene;
     for (float aspect : {0.f,16.f/9,4.f/3})
     {
@@ -79,6 +134,24 @@ int main()
             if (v.u>=2 && v.u<=3) ++screen;
         }
         assert(screen==(aspect>0 ? 6 : 0));
+    }
+    // No game-screen texture in the physical views. The red note face at
+    // time zero must sit directly above the calibrated collision center.
+    LaneNote note{0,0,1};
+    for (View view : {View::Forward,View::Ahead,View::Horizontal})
+    {
+        player.track={view,&note,1};
+        scene.draw(player,16.f/9);
+        bool aligned=false;
+        for (auto v : scene.vertices)
+        {
+            assert(v.u<2 || v.u>3);
+            if (v.r!=255 || v.g!=84 || v.b!=62) continue;
+            auto delta=v.position-player.pitch.head();
+            if (std::abs(dot(delta,Up))<.001f && std::abs(delta.x)<.001f &&
+                dot(delta,Normal)>0 && dot(delta,Normal)<.012f) aligned=true;
+        }
+        assert(aligned==(view==View::Forward));
     }
     // The train moves outside the play area. Geometry stays deterministic
     // across complete loops, including the cached skyline.

@@ -19,15 +19,43 @@ def compare(apk, name, source):
 with ZipFile(sys.argv[1]) as apk:
     index = set(apk.read("assets/assets_index.txt").decode("utf-8-sig").splitlines())
     required = {"__init__/Saves.db3", "CharaScript.lua", "Lang/en/lang.json",
-               "Databases/SongUnlockables.db3", "System/Open-World Memories/SkinConfig.ini",
-               "System/Open-World Memories/Modules/Stages/_boot/Script.lua",
-               "System/Open-World Memories/Modules/Stages/_title/Script.lua",
-               "System/Open-World Memories/Modules/Stages/_boot/Videos/intro.mp4",
-               "System/Open-World Memories/Modules/Stages/_boot/Videos/intro_en.mp4",
-               "System/Open-World Memories/Modules/Stages/regular_song_select/Script.lua"}
+                "Databases/SongUnlockables.db3", "System/Matsuri/SkinConfig.ini",
+                "System/Matsuri/Modules/Stages/_boot/Script.lua",
+                "System/Matsuri/Modules/Stages/_title/Script.lua",
+                "System/Matsuri/Modules/Stages/songs/Script.lua",
+                "System/Matsuri/Modules/ROActivities/config_ui/Script.lua",
+                "System/Matsuri/Modules/ROActivities/results_regular/Script.lua",
+                "System/Matsuri/Graphics/5_Game/Notes Skin (Taiko)/1/Notes.png",
+                "System/Matsuri/Graphics/5_Game/Judges Skin/1/Judge.png",
+                "System/Matsuri/Graphics/5_Game/Judges Skin/1/Definition.json",
+                "System/Matsuri/Graphics/5_Game/Notes Skin (Taiko)/1/Hit/Explosion.png",
+                "System/Matsuri/Graphics/5_Game/5_Background/Normal/Up/Harbor/Script.lua",
+                "System/Matsuri/Modules/Transitions/song_loading/Script.lua",
+                "System/Matsuri/Modules/Lib/harbor.lua",
+                "System/Matsuri/Modules/ROActivities/popup_menu/Script.lua",
+                "System/Matsuri/Modules/ROActivities/note_speed/Script.lua",
+                "System/Matsuri/Modules/Transitions/default/Script.lua",
+                "Global/HitSounds/Matsuri/dong.ogg", "Global/HitSounds/Matsuri/ka.ogg"}
+    required.update(f"System/Matsuri/Graphics/{sprite}.png" for sprite in
+                    ("Gauge", "Focus", "Row", "Panel", "1_Title/Background"))
+    required.add("System/Matsuri/RussoOne-Regular.ttf")
     missing = required - index
-    if missing or not any(name.startswith("Global/") for name in index):
-        raise SystemExit(f"Missing game data in asset index. Check Global/ and {sorted(missing)}")
+    if missing:
+        raise SystemExit(f"Missing game data in asset index: {sorted(missing)}")
+    # Inspect both the actual ZIP and the extraction list. Incremental builds
+    # can retain assets removed from the project file.
+    root = Path("Skin")
+    authored = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    for name in authored:
+        if not name.startswith(("System/Matsuri/", "Global/HitSounds/Matsuri/",
+                                "Global/Characters/Matsuri/", "Global/PuchiChara/Matsuri/")):
+            raise SystemExit(f"Unexpected skin source: {name}")
+    packed = [entry[7:] for entry in apk.namelist() if entry.startswith(("assets/System/", "assets/Global/"))]
+    indexed = {name for name in index if name.startswith(("System/", "Global/"))}
+    if len(packed) != len(authored) or set(packed) != authored or indexed != authored:
+        raise SystemExit(f"Skin mismatch: {sorted((set(packed) ^ authored) | (indexed ^ authored))}")
+    for name in authored:
+        compare(apk, "assets/" + name, root / name)
     for name in required:
         verify(apk, "assets/" + name)
     for name in index:
@@ -44,4 +72,4 @@ with ZipFile(sys.argv[1]) as apk:
     for file in Path(sys.argv[2]).rglob("*"):
         if file.is_file():
             compare(apk, "assets/" + file.relative_to(sys.argv[2]).as_posix(), file)
-    print(f"Verified {len(index)} indexed paths, game libraries, starter song and VR assets.")
+    print(f"Verified {len(index)} indexed paths, game libraries, starter songs and VR assets.")

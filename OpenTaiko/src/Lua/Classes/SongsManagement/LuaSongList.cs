@@ -309,6 +309,9 @@ namespace OpenTaiko {
 
 		#region [(Public) Folder navigation]
 
+		public int PageCount => _currentPage.Count;
+		public int PageIndex => GetIndexInPage(_currentNode);
+
 		public LuaSongNode? GetSongNodeAtOffset(int offset) {
 			int _curidx = GetIndexInPage(_currentNode);
 			if (_curidx < 0) return null;

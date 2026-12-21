@@ -488,9 +488,18 @@
 				_chart.Select(i);
 			}
 
+			OpenTaiko.ConfigIni.Practice = null;
 			OpenTaiko.SongMount.rChoosenSong = _node;
 			OpenTaiko.SongMount.strChosenSongGenre = Genre ?? "???";
 
+			return true;
+		}
+
+		public bool MountPractice(int difficulty, int audioStartMs, int speedPercent) {
+			if (OpenTaiko.ConfigIni.nPlayerCount != 1 || difficulty is < 0 or > 4 ||
+				audioStartMs < 0 || speedPercent is < 50 or > 150 || !MountIfNotLocked(difficulty))
+				return false;
+			OpenTaiko.ConfigIni.Practice = new(audioStartMs, speedPercent);
 			return true;
 		}
 

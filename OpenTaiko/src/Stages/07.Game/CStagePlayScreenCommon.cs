@@ -2506,7 +2506,8 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 					} else {
 						OpenTaiko.Skin.soundChangeSFX.tPlay();
 						this.Pause();
-						this.actPauseMenu.tActivatePopupMenu(0);
+						if (!keyboard.KeyPressed((int)SlimDXKeys.Key.F1) || !this.actPauseMenu.OpenNoteSpeed())
+							this.actPauseMenu.tActivatePopupMenu(0);
 					}
 				}
 				// this.t演奏中止();
@@ -3959,7 +3960,9 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 	}
 
 	private double GetScrollRate(int iPlayer)
-		=> (this.actScrollSpeed.dbConfigScrollSpeed[iPlayer] + 1.0) / 10.0;
+		=> iPlayer == 0 && this.actPauseMenu.ScrollPercent is int percent
+			? percent / 100.0
+			: (this.actScrollSpeed.dbConfigScrollSpeed[iPlayer] + 1.0) / 10.0;
 
 	private static double GetDynamicBeatAccelerationThreshold(double factor) => factor switch {
 		< 1.05 => 50.0,
@@ -4592,7 +4595,7 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 		this.actPanel.tLyricsTextureRemove();
 		var cleared = (bool[])bIsAlreadyCleared.Clone();
 		this.tValueInitialize(true, true);
-		var (idxStartChip, msStartGameTime) = this.tPlayPositionChange(0);
+		var (_, msStartGameTime) = this.tPlayPositionChange(0, OpenTaiko.ConfigIni.Practice?.AudioStartMs);
 		for (int i = 0; i < OpenTaiko.ConfigIni.nPlayerCount; i++) {
 			if (!bIsAlreadyCleared[i] && cleared[i]) {
 				OpenTaiko.stageGameScreen.actBackground.ClearOut(i);
@@ -4824,7 +4827,7 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 	}
 
 	// returns the chip index at the target measure of the first player
-	public (int idxChip, long msStartGameTime) tPlayPositionChange(int nStartBar) {
+	public (int idxChip, long msStartGameTime) tPlayPositionChange(int nStartBar, int? audioStartMs = null) {
 		// まず全サウンドオフにする
 		OpenTaiko.TJA!.tStopAllChips();
 		this.actAVI.Stop();
@@ -4840,6 +4843,22 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 		#region [ 演奏開始の発声時刻msを取得し、タイマに設定 ]
 		long nStartTime = (nStartBar == 0) ? 0
 			: ((long)dTX.TjaTimeToGameTime(dTX.listChip[iTargetChip].dbSoundTimems) - OpenTaiko.ConfigIni.MusicPreTimeMs);
+
+		// Audio previews are relative to the file. The BGM chip already includes
+		// the chart offset. Convert once, including pre-roll and the chosen speed.
+		if (audioStartMs is > 0 && dTX.listChip.FirstOrDefault(c => c.nChannelNo == 0x01) is { } bgm) {
+			double target = bgm.dbSoundTimems + audioStartMs.Value;
+			nStartTime = (long)dTX.TjaTimeToGameTime(target);
+			iTargetChip = 0;
+			// Keep timing, branch and effect events for the normal catch-up pass.
+			// Suppress earlier notes so the first frame cannot register misses.
+			while (iTargetChip < dTX.listChip.Count && dTX.listChip[iTargetChip].dbSoundTimems < target) {
+				var chip = dTX.listChip[iTargetChip++];
+				if (!NotesManager.IsHittableNote(chip)) continue;
+				chip.bHit = chip.IsHitted = true;
+				chip.bVisible = chip.bShow = false;
+			}
+		}
 
 		int[] iLastChipAtStart = new int[OpenTaiko.MAX_PLAYERS];
 

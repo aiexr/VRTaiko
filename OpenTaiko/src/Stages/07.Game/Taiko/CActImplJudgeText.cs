@@ -57,7 +57,17 @@ internal class CActImplJudgeText : CActivity {
 						y += (moveValue * OpenTaiko.Skin.Game_Judge_Move[1]) + OpenTaiko.stageGameScreen.GetJPOSCROLLY(j);
 
 						OpenTaiko.Tx.Judge.Opacity = (int)(255f - (judgeC.counter.CurrentValue >= 360 ? ((judgeC.counter.CurrentValue - 360) / 50.0f) * 255f : 0f));
-						OpenTaiko.Tx.Judge.t2DDraw(x, y, judgeC.rc);
+						var texture = OpenTaiko.Tx.Judge;
+						var originalScale = texture.vcScaleRatio;
+						if (judgeC.Pop) {
+							int ms = judgeC.counter.CurrentValue;
+							float scale = ms < 55 ? .8f + .35f * CubicEaseOut(ms / 55f)
+								: 1f + .15f * (1f - CubicEaseOut(Math.Min(1f, (ms - 55) / 90f)));
+							texture.vcScaleRatio.X = texture.vcScaleRatio.Y = scale;
+							texture.Opacity = Math.Clamp((360 - ms) * 255 / 100, 0, 255);
+						}
+						texture.t2DDraw(x, y, judgeC.rc);
+						texture.vcScaleRatio = originalScale;
 					}
 				}
 			}
@@ -86,6 +96,8 @@ internal class CActImplJudgeText : CActivity {
 		int height = OpenTaiko.Tx.Judge.szTextureSize.Height / CNotesSkins.JudgeFrames;
 		judgeAnime.rc = new Rectangle(0, (int)njudge * height, OpenTaiko.Tx.Judge.szTextureSize.Width, height);
 
+		judgeAnime.Pop = CNotesSkins.Selected(CNotesSkins.EKind.Judges)?.Def.JudgePop == true;
+		if (judgeAnime.Pop) JudgeAnimes[player].Clear();
 		JudgeAnimes[player].Enqueue(judgeAnime);
 	}
 
@@ -107,6 +119,7 @@ internal class CActImplJudgeText : CActivity {
 	private Queue<JudgeAnime>[] JudgeAnimes = new Queue<JudgeAnime>[5];
 	private class JudgeAnime {
 		public ENoteJudge Judge;
+		public bool Pop;
 		public Rectangle rc;
 		public CCounter counter = new CCounter();
 	}

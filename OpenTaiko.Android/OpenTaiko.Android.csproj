@@ -53,14 +53,17 @@
     <Compile Include="../Quest/QuestInstallation.cs" />
     <Compile Include="../Quest/QuestAssets.cs" />
     <Compile Include="../Quest/QuestHost.cs" />
+    <Compile Include="../Quest/QuestLane.cs" />
     <AndroidNativeLibrary Include="../Quest/build/lib/arm64-v8a/libtaikoxr.so;../Quest/build/lib/arm64-v8a/libopenxr_loader.so" Abi="arm64-v8a" />
     <AndroidAsset Condition="'$(BundleSongs)' != 'true' And Exists('../Quest/build/songs.zip')" Include="../Quest/build/songs.zip" Link="assets\songs.zip" />
     <AndroidResource Remove="Resources/mipmap*/ic_launcher*.png;Resources/mipmap*/ic_launcher.xml" />
     <AndroidResource Include="../Quest/res/drawable/drum.xml" Link="Resources/drawable/drum.xml" />
     <AndroidAsset Include="../Quest/build/game-licenses/*.txt" Link="assets/licenses/Android/%(Filename)%(Extension)" />
+    <!-- Only the authored skin and its companion hit bank belong in a Quest game. -->
+    <AndroidAsset Include="../Quest/Skin/**" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="../Quest/build/assets/type.bin" Link="assets\type.bin" />
     <AndroidAsset Include="../Quest/tatami_mat_diff_1k.jpg" Link="assets\tatami_mat_diff_1k.jpg" />
-    <_QuestNotice Include="Apache-2.0.txt;JsonCpp.txt;jnipp.txt;android-jni-wrappers.txt;native_app_glue.txt;NOTICE;NOTICE.toolchain;NOTICES.txt;OpenTaiko.txt;USC.txt" />
+    <_QuestNotice Include="RussoOne-OFL.txt;Apache-2.0.txt;JsonCpp.txt;jnipp.txt;android-jni-wrappers.txt;native_app_glue.txt;NOTICE;NOTICE.toolchain;NOTICES.txt;OpenTaiko.txt;USC.txt" />
     <AndroidAsset Include="@(_QuestNotice->'../Quest/build/assets/licenses/%(Identity)')" Link="assets\licenses\%(Filename)%(Extension)" />
   </ItemGroup>
 
@@ -121,9 +124,9 @@
     <AndroidAsset Include="..\LICENSE" Link="assets\licenses\OpenTaiko-MIT.txt" />
     <AndroidAsset Include="..\OpenTaiko\Licenses\**\*" Link="assets\licenses\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\OpenTaiko\Databases\**" Link="assets\Databases\%(RecursiveDir)%(Filename)%(Extension)" />
-    <AndroidAsset Include="..\OpenTaiko\Global\**" Link="assets\Global\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Condition="'$(Quest)' != 'true'" Include="..\OpenTaiko\Global\**" Link="assets\Global\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\OpenTaiko\Lang\**" Link="assets\Lang\%(RecursiveDir)%(Filename)%(Extension)" />
-    <AndroidAsset Include="..\OpenTaiko\System\**" Link="assets\System\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Condition="'$(Quest)' != 'true'" Include="..\OpenTaiko\System\**" Link="assets\System\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- aapt2 silently drops dot-prefixed asset paths and junk names (Thumbs.db, *~) when packing
          the APK; anything it drops must not reach assets_index.txt or first-run extraction fails
          on a missing asset. Dot-paths under System are archives/VCS leftovers, not game data. -->
