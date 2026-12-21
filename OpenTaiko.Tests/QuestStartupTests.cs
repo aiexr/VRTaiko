@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Threading;
 using System.Text;
 using OpenTaiko.Android;
@@ -33,6 +34,141 @@ public sealed class QuestStartupTests : IDisposable {
 		Write("System/Test/SkinConfig.ini", "Version=0.7.0.0");
 		Write("System/Test/Modules/Stages/_boot/Script.lua", "return {}");
 		Write("System/Test/Modules/Stages/_title/Script.lua", "return {}");
+	}
+
+	[Fact]
+	public void StorageRetryRechecksRootResumesPartialFileAndOnlyStartsAfterValidation() {
+		Write("Songs/player.tja", "my chart");
+		Write("Saves.db3", "my save");
+		const string first = "Global/first";
+		const string second = "Global/second";
+		const string index = first + "\n" + second + "\nLang/en\nDatabases/db\n__init__/Saves.db3\n" + TestIndex;
+		int roots = 0, reports = 0, retryFrames = 0, starts = 0;
+		int glThread = Environment.CurrentManagedThreadId;
+		using var progressSeen = new ManualResetEventSlim();
+		bool ready = QuestInstallation.Run(() => ++roots == 1 ? null : _root, (root, progress, stop) => {
+			Assert.NotEqual(glThread, Environment.CurrentManagedThreadId);
+			QuestStartup.PrepareData(root, "v2", () => index, text => {
+				QuestAssets.Extract(root, text.Split('\n', StringSplitOptions.RemoveEmptyEntries), path => {
+					if (path == second && roots == 2) {
+						Assert.True(progressSeen.Wait(Timeout));
+						return new InterruptedStream();
+					}
+					return Bytes(path.EndsWith(".ini") ? "Version=0.7" : "return 42");
+				}, progress, stop);
+			}, stop);
+		}, (phase, percent) => {
+			Assert.Equal(glThread, Environment.CurrentManagedThreadId);
+			if (phase == InstallPhase.Copying && percent > 0 && percent < 100) progressSeen.Set();
+			if (phase == InstallPhase.StorageError) {
+				Assert.False(File.Exists(Marker));
+				Assert.Equal(reports, roots);
+				if (reports == 2) Assert.Equal("return", File.ReadAllText(Path.Combine(_root, second)));
+				return ++retryFrames % 2 == 0 ? InstallCommand.Retry : InstallCommand.Wait;
+			}
+			if (phase == InstallPhase.Starting) {
+				starts++;
+				Assert.Equal(100, percent);
+				Assert.Equal("v2", File.ReadAllText(Marker));
+				Assert.Equal("return 42", File.ReadAllText(Path.Combine(_root, second)));
+				Assert.False(File.Exists(Path.Combine(_root, QuestAssets.JournalName)));
+			}
+			Thread.Yield();
+			return InstallCommand.Wait;
+		}, error => { Assert.True(error is IOException); Assert.True(++reports <= 2); });
+		Assert.True(ready);
+		Assert.Equal(3, roots);
+		Assert.Equal(1, starts);
+		Assert.Equal("my chart", File.ReadAllText(Path.Combine(Songs, "player.tja")));
+		Assert.Equal("my save", File.ReadAllText(Path.Combine(_root, "Saves.db3")));
+	}
+
+	[Fact]
+	public void LeavingDuringCopyStopsTheWriterBeforeReturningToTheActivity() {
+		using var copying = new ManualResetEventSlim();
+		bool finished = false;
+		bool ready = QuestInstallation.Run(() => _root, (root, progress, stop) => {
+			try {
+				QuestStartup.PrepareData(root, "v1", () => TestIndex, _ => {
+					SupplyData();
+					copying.Set();
+					Assert.True(stop.WaitHandle.WaitOne(Timeout));
+				}, stop);
+			} finally { finished = true; }
+		}, (_, _) => {
+			Assert.True(copying.Wait(Timeout));
+			return InstallCommand.Exit;
+		}, error => throw error);
+		Assert.False(ready);
+		Assert.True(finished);
+		Assert.False(File.Exists(Marker));
+	}
+
+	[Fact]
+	public void UnavailableSongDirectoryRevokesMatchingStampUntilStorageIsRestored() {
+		SupplyData();
+		Write(".assets_version", "v1");
+		Write("Songs", "player file");
+		Assert.Throws<IOException>(() => PrepareData("v1", SupplyData));
+		Assert.False(File.Exists(Marker));
+		Assert.Equal("player file", File.ReadAllText(Songs));
+		File.Move(Songs, Path.Combine(_root, "backup"));
+		PrepareData("v1", SupplyData);
+		Assert.True(Directory.Exists(Songs));
+		Assert.Equal("v1", File.ReadAllText(Marker));
+	}
+
+	[Fact]
+	public void InterruptedSongUpgradeAddsMissingSongsWithoutReplacingExistingOnes() {
+		SupplyData();
+		Write(".assets_version", "v1");
+		Write("Songs/My Set/chart.tja", "player chart");
+		Write("Songs/custom.ogg", "player audio");
+		using var archive = new MemoryStream();
+		using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true)) {
+			foreach (string path in new[] { "My Set/chart.tja", "My Set/new.ogg", "My Set/new.tja" }) {
+				using var output = new StreamWriter(zip.CreateEntry(path).Open());
+				output.Write("packaged " + path);
+			}
+		}
+		int copies = 0;
+		void Launch() => PrepareData("v2", () => {
+			archive.Position = 0;
+			copies++;
+			QuestAssets.InstallSongs(_root, archive, (done, _) => {
+				if (copies == 1 && done == 2) throw new IOException("storage lost");
+			}, CancellationToken.None);
+		});
+		Assert.Throws<IOException>(Launch);
+		Assert.False(File.Exists(Marker));
+		Assert.False(File.Exists(Path.Combine(Songs, "My Set/new.tja")));
+		Launch();
+		Launch();
+		Assert.Equal(2, copies);
+		Assert.Equal("v2", File.ReadAllText(Marker));
+		Assert.Equal("player chart", File.ReadAllText(Path.Combine(Songs, "My Set/chart.tja")));
+		Assert.Equal("player audio", File.ReadAllText(Path.Combine(Songs, "custom.ogg")));
+		Assert.Equal("packaged My Set/new.tja", File.ReadAllText(Path.Combine(Songs, "My Set/new.tja")));
+		Assert.Equal("packaged My Set/new.ogg", File.ReadAllText(Path.Combine(Songs, "My Set/new.ogg")));
+	}
+
+	[Fact]
+	public void InvalidSongPathOffersExitWithoutWritingOutsideSongsOrStarting() {
+		using var archive = new MemoryStream();
+		using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+			zip.CreateEntry("../unexpected");
+		archive.Position = 0;
+		bool reported = false;
+		bool ready = QuestInstallation.Run(() => _root, (root, progress, stop) =>
+			PrepareData("v1", () => QuestAssets.InstallSongs(root, archive, progress, stop)),
+			(phase, _) => {
+				Assert.NotEqual(InstallPhase.Starting, phase);
+				return phase == InstallPhase.DataError ? InstallCommand.Exit : InstallCommand.Wait;
+			}, error => { Assert.True(error is InvalidDataException); reported = true; });
+		Assert.True(reported);
+		Assert.False(ready);
+		Assert.False(File.Exists(Path.Combine(_root, "unexpected")));
+		Assert.False(File.Exists(Marker));
 	}
 
 	[Fact]

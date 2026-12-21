@@ -6,7 +6,7 @@ Once installed, the standalone practice app runs directly on your headset. You d
 
 **Looking for the full rhythm game?** OpenTaiko VR Practice cannot launch it. Follow the [experimental full-game setup and startup guide](Quest/README.md#experimental-game-host) to build and install the separate Android host.
 
-Launch the host first and allow initial extraction to finish and create the `Songs` directory. Then close the host, transfer your authorized charts and matching audio into `Songs`, and reopen it to test gameplay.
+Launch the host first. The cabinet shows installation progress and the game starts automatically when ready. If storage is unavailable, free space and press **A** to retry. Then close the host, transfer your authorized charts and matching audio into `Songs`, and reopen it to test gameplay.
 
 The instructions below cover standalone practice. No public APK listing or successful full-game startup on Quest is confirmed.
 

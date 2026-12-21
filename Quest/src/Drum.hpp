@@ -61,8 +61,13 @@ struct Stroke
     bool armed=false;
     Key update(Stick stick, int hand);
 };
+// Shared with QuestInstallation.cs. Only the managed host enters these modes.
+enum class InstallPhase : int { Off, Checking, Copying, StorageError, DataError, Starting };
 struct Drum
 {
+    InstallPhase installation=InstallPhase::Off;
+    int percent=0;
+    bool installFailed() const { return installation==InstallPhase::StorageError || installation==InstallPhase::DataError; }
     explicit Drum(const char* filesDir=nullptr) : pitch(filesDir) {}
     StickPitch pitch;
     Input input;

@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\OpenTaiko\OpenTaiko.csproj" />
     <Compile Include="../Quest/QuestStartup.cs" />
+    <Compile Include="../Quest/QuestInstallation.cs" />
     <Compile Include="../Quest/QuestAssets.cs" />
   </ItemGroup>
   <ItemGroup>

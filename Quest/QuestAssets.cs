@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.IO.Compression;
+using System.Threading;
 
 namespace OpenTaiko.Android;
 
@@ -10,7 +12,8 @@ internal static class QuestAssets {
 	// A single writer extracts the index in order. Record the path before creating a
 	// file: a process kill bypasses catch/finally, and renaming on Android's external
 	// storage is unreliable. Keep the journal outside the trees enumerated by the game.
-	public static void Extract(string root, string[] index, Func<string, Stream> open, Action<int, int>? progress = null) {
+	public static void Extract(string root, string[] index, Func<string, Stream> open, Action<int, int>? progress = null, CancellationToken stop = default) {
+		progress?.Invoke(0, index.Length);
 		string journal = Path.Combine(root, JournalName);
 		string? interrupted = null;
 		if (File.Exists(journal)) {
@@ -25,19 +28,15 @@ internal static class QuestAssets {
 			if (interrupted != null) Install(interrupted, writer, resume: true);
 			for (int i = 0; i < index.Length; i++) {
 				if (index[i] != interrupted) Install(index[i], writer, resume: false);
-				if ((i + 1) % 64 == 0) progress?.Invoke(i + 1, index.Length);
+				if (i + 1 < index.Length) progress?.Invoke(i + 1, index.Length);
 			}
 		}
 		File.Delete(journal);
 		progress?.Invoke(index.Length, index.Length);
 
 		void Install(string rel, StreamWriter writer, bool resume) {
-			if (Path.IsPathRooted(rel) || rel.Contains('\\'))
-				throw new InvalidDataException($"Invalid packaged asset path: {rel}");
-			foreach (var segment in rel.AsSpan().Split('/')) {
-				if (rel.AsSpan(segment) is "" or "." or "..")
-					throw new InvalidDataException($"Invalid packaged asset path: {rel}");
-			}
+			stop.ThrowIfCancellationRequested();
+			ValidatePath(rel);
 			if (rel.StartsWith("Songs/", StringComparison.OrdinalIgnoreCase) ||
 				rel.Equals("Saves.db3", StringComparison.OrdinalIgnoreCase)) return;
 			const string init = "__init__/";
@@ -48,7 +47,7 @@ internal static class QuestAssets {
 			if (exists && !resume && ((rel != SaveTemplate && CoreSkinName(rel, out _).IsEmpty) || new FileInfo(dst).Length != 0)) return;
 			try {
 				using var source = open(rel);
-				if (exists && resume && !MatchesPrefix(dst, source, buffer))
+				if (exists && resume && !MatchesPrefix(dst, source, buffer, stop))
 					throw new InvalidDataException($"Interrupted asset {rel} differs from this APK. Back up the file and move it out of the game folder, then reopen OpenTaiko VR to extract a fresh copy.");
 				int count = source.Read(buffer, 0, buffer.Length);
 				if (!exists) Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
@@ -59,16 +58,65 @@ internal static class QuestAssets {
 				}
 				if (!exists || count != 0) {
 					using var output = new FileStream(dst, exists ? FileMode.Append : FileMode.CreateNew, FileAccess.Write);
-					while (count > 0) {
-						output.Write(buffer, 0, count);
-						count = source.Read(buffer, 0, buffer.Length);
-					}
+					output.Write(buffer, 0, count);
+					Copy(source, output, buffer, stop);
 				}
 				// Only an unfinished output may authorize appending on the next launch.
 				writer.BaseStream.SetLength(0);
 			} catch (IOException ex) {
 				throw new IOException($"Cannot extract {rel}. Check free space and the packaged game data.", ex);
 			}
+		}
+	}
+
+	private static void ValidatePath(string rel) {
+		if (Path.IsPathRooted(rel) || rel.Contains('\\') || rel.Contains('\0') || rel.Contains('\r') || rel.Contains('\n'))
+			throw new InvalidDataException($"Invalid packaged asset path: {rel}");
+		foreach (var segment in rel.AsSpan().Split('/')) {
+			if (rel.AsSpan(segment) is "" or "." or "..")
+				throw new InvalidDataException($"Invalid packaged asset path: {rel}");
+		}
+	}
+
+	private static void Copy(Stream source, Stream output, byte[] buffer, CancellationToken stop) {
+		while (true) {
+			stop.ThrowIfCancellationRequested();
+			int count = source.Read(buffer, 0, buffer.Length);
+			if (count == 0) return;
+			output.Write(buffer, 0, count);
+		}
+	}
+
+	// APK streams aren't seekable. Stage the archive and each new song outside
+	// Songs so retries never mistake a partial output for a player's existing file.
+	public static void InstallSongs(string root, Stream source, Action<int, int> progress, CancellationToken stop) {
+		string archive = Path.Combine(root, ".quest-bundle.tmp");
+		string staged = Path.Combine(root, ".quest-song.tmp");
+		byte[] buffer = new byte[256 * 1024];
+		try {
+			using (var output = File.Create(archive)) Copy(source, output, buffer, stop);
+			using var zip = ZipFile.OpenRead(archive);
+			int done = 0;
+			foreach (var entry in zip.Entries) {
+				stop.ThrowIfCancellationRequested();
+				if (entry.Name.Length != 0) {
+					ValidatePath(entry.FullName);
+					string dst = Path.Combine(root, "Songs", entry.FullName);
+					if (!File.Exists(dst)) {
+						Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+						using (var song = entry.Open())
+						using (var output = File.Create(staged)) {
+							Copy(song, output, buffer, stop);
+							if (output.Length != entry.Length) throw new InvalidDataException($"Incomplete song: {entry.FullName}");
+						}
+						File.Move(staged, dst, overwrite: false);
+					}
+				}
+				progress(++done, zip.Entries.Count);
+			}
+		} finally {
+			File.Delete(staged);
+			File.Delete(archive);
 		}
 	}
 
@@ -103,11 +151,12 @@ internal static class QuestAssets {
 
 	// A journal identifies the file, not the APK version. Only a byte-for-byte
 	// match leaves the new APK stream positioned for a safe append.
-	private static bool MatchesPrefix(string path, Stream source, byte[] buffer) {
+	private static bool MatchesPrefix(string path, Stream source, byte[] buffer, CancellationToken stop) {
 		using var local = File.OpenRead(path);
 		int half = buffer.Length / 2;
 		int count;
 		while ((count = local.Read(buffer, 0, half)) > 0) {
+			stop.ThrowIfCancellationRequested();
 			var packaged = buffer.AsSpan(half, count);
 			if (source.ReadAtLeast(packaged, count, throwOnEndOfStream: false) != count ||
 				!packaged.SequenceEqual(buffer.AsSpan(0, count))) return false;

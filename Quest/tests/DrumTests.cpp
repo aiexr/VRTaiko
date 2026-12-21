@@ -80,5 +80,48 @@ int main()
         }
         assert(screen==(aspect>0 ? 6 : 0));
     }
+    // An installer frame is independent of the game texture and cannot send
+    // gameplay actions. Require a fresh press after an error and at handoff.
+    Drum installer;
+    next={};
+    next.ok=true;
+    next.pitch=true;
+    next.x=1;
+    for (auto phase : {InstallPhase::Checking, InstallPhase::Copying, InstallPhase::StorageError, InstallPhase::DataError})
+    {
+        installer.installation=phase;
+        installer.percent=45;
+        installer.resetTracking();
+        installer.update(next,.01f);
+        installer.update(next,.01f);
+        for (auto key : installer.keys) assert(key==None);
+        assert(!installer.pitch.editing && !installer.metronome && installer.tempo==120);
+        scene.draw(installer,16.f/9);
+        bool text=false;
+        for (auto v : scene.vertices)
+        {
+            assert(v.u<2 || v.u>3);
+            if (v.u>=0 && v.u<1) text=true;
+        }
+        assert(text);
+        installer.update({},.01f);
+        installer.update(next,.01f);
+        assert(installer.keys[2]==(installer.installFailed() ? Enter : None));
+        installer.update(next,.01f);
+        assert(installer.keys[2]==None);
+        Input leave;
+        leave.back=true;
+        installer.update(leave,.01f);
+        assert(installer.keys[2]==(installer.installFailed() ? Escape : None));
+    }
+    installer.installation=InstallPhase::Off;
+    installer.resetTracking();
+    installer.update(next,.01f);
+    for (auto key : installer.keys) assert(key==None);
+    assert(!installer.pitch.editing);
+    installer.update({},.01f);
+    next.pitch=false;
+    installer.update(next,.01f);
+    assert(installer.keys[2]==Enter && installer.keys[3]==Right);
     std::cout << "Drum, input and scene tests passed\n";
 }

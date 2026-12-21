@@ -14,7 +14,11 @@ internal sealed class QuestHost : IDisposable {
 	[DllImport("taikoxr")]
 	private static extern long quest_frame(nint app, int texture, float aspect);
 	[DllImport("taikoxr")]
+	private static extern InstallCommand quest_install_frame(nint app, InstallPhase phase, int percent);
+	[DllImport("taikoxr")]
 	private static extern void quest_destroy(nint app);
+
+	public InstallCommand PresentInstallation(InstallPhase phase, int percent) => quest_install_frame(_app, phase, percent);
 
 	public QuestHost(Activity activity) {
 		var assets = activity.Assets!;

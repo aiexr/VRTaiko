@@ -61,11 +61,10 @@ host build and successful startup on Quest remain unverified.
 
 5. **Launch the full game.** Open **App Library → Unknown Sources** and
    select the installed host corresponding to `dev.opentaiko.quest`, not
-   **OpenTaiko VR Practice**. The host's exact launcher label is unconfirmed.
-   It is intended to start OpenTaiko on the cabinet without the phone
-   soundtrack prompt. On a fresh installation, allow startup to finish
-   extracting game data and creating the `Songs` directory before transferring
-   charts. Follow [Verify full-game startup and resume](#verify-full-game-startup-and-resume)
+   **OpenTaiko VR Practice**. The cabinet checks the data bundled in the APK,
+   shows installation progress and starts the game automatically. No soundtrack
+   download is needed. If interrupted, reopen the host to resume. Wait for the
+   game to start before transferring charts. Follow [Verify full-game startup and resume](#verify-full-game-startup-and-resume)
    to check for a visible, responsive game menu.
 
 6. **Transfer and play a test song.** Close the host and reconnect the Quest
@@ -159,7 +158,7 @@ checksums. Never use the only copy of a player's songs.
 | --- | --- | --- |
 | Fresh installation | Record extraction starting and completing before game initialization advances. | Confirm required packaged files are present, reach the responsive menu and reopen without missing-data errors. |
 | Interrupted extraction | Stop the test host during extraction. Record the last stage and whether completion was reported. | Relaunch without clearing data. Incomplete files must not be accepted as complete; verify extraction finishes and the menu responds. |
-| Insufficient storage | Use a storage-constrained test environment. Record available space, the failed stage and the first storage error. | Restore sufficient space without deleting songs. Relaunch and verify complete extraction and responsive startup. |
+| Insufficient storage | Use a storage-constrained test environment. Record available space, the failed stage and the first storage error. | Restore sufficient space without deleting songs. Press A to retry and verify complete extraction and responsive startup. |
 | Packaged-data upgrade | Install an updated host over the test build with a known change to an authorized packaged asset. Record both build versions and startup stages. | Verify the changed asset matches the new package, required files remain intact and a second launch retains the update. |
 
 After each attempt and retry, compare existing test song paths and checksums
@@ -177,9 +176,12 @@ frame was visible or that menu input worked. Record missing evidence as unknown.
 These checks apply to `dev.opentaiko.quest`, not the standalone practice APK.
 Practice does not require the full game's libraries, skin or song data.
 
-- **App storage unavailable:** Close the host, check that the headset has free
-  space and that app storage is accessible, then relaunch. Startup needs writable
-  storage to prepare game files.
+- **Storage unavailable:** Free space or restore access to app storage. Return
+  to the cabinet and press **A** to retry without restarting. **B** exits;
+  opening the app again also retries. Keep your songs and saves in place.
+- **Check game data:** Inspect the Android diagnostic for the affected file.
+  Back up edits before repairing it or rebuilding with complete authorized data.
+  Press **A** to check again after a repair.
 - **Missing libraries or game data:** Follow the Android host guide above. Use
   authorized arm64 BASS and FFmpeg libraries and an authorized copy of the
   required game data and skin. Check the listed `OpenTaiko/` directories before

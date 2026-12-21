@@ -15,19 +15,30 @@ namespace OpenTaiko.Android;
 public static class AssetExtractor {
 	/// <summary>Runs the extraction if this APK version hasn't completed one yet.
 	/// Reports progress as (copied, total) through <paramref name="progress"/>.</summary>
-	public static void EnsureExtracted(Context context, string targetRoot, Action<int, int>? progress = null) {
+	public static void EnsureExtracted(Context context, string targetRoot, Action<int, int>? progress = null, CancellationToken stop = default) {
 		var assets = context.Assets!;
-		long versionCode = OperatingSystem.IsAndroidVersionAtLeast(28)
-			? context.PackageManager!.GetPackageInfo(context.PackageName!, 0)!.LongVersionCode
-			: 0;
+		var package = context.PackageManager!.GetPackageInfo(context.PackageName!, 0)!;
+		long versionCode = OperatingSystem.IsAndroidVersionAtLeast(28) ? package.LongVersionCode : 0;
 
 		// The stamp includes whether this APK carries a bundled song library, so installing a
 		// songs-bundled build over a plain one (same version code) still re-runs extraction.
 		bool hasBundledSongs = AssetExists(assets, "songs.zip");
 		string stamp = $"v{versionCode}{(hasBundledSongs ? "+songs" : "")}";
 #if QUEST
-		QuestStartup.PrepareData(targetRoot, "quest2-" + stamp, () => ReadIndex(assets),
-			index => Extract(assets, targetRoot, index, hasBundledSongs, progress));
+		// Local builds commonly reuse the same version code. A replacement APK
+		// must still install newly bundled resources, even with an intact skin.
+		QuestStartup.PrepareData(targetRoot, $"quest3-{stamp}-{package.LastUpdateTime}", () => ReadIndex(assets), text => {
+			var index = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			if (!hasBundledSongs) {
+				QuestAssets.Extract(targetRoot, index, assets.Open, progress, stop);
+				return;
+			}
+			QuestAssets.Extract(targetRoot, index, assets.Open,
+				(done, total) => progress?.Invoke(done, total * 2), stop);
+			using var songs = assets.Open("songs.zip");
+			QuestAssets.InstallSongs(targetRoot, songs,
+				(done, total) => progress?.Invoke(total + done, total * 2), stop);
+		}, stop);
 #else
 		string stampPath = Path.Combine(targetRoot, ".assets_version");
 		if (File.Exists(stampPath) && File.ReadAllText(stampPath).Trim() == stamp) {
@@ -45,12 +56,13 @@ public static class AssetExtractor {
 		return reader.ReadToEnd();
 	}
 
+	private static bool AssetExists(AssetManager assets, string name) {
+		try { using var s = assets.Open(name); return true; } catch (Java.IO.FileNotFoundException) { return false; }
+	}
+
+#if !QUEST
 	private static void Extract(AssetManager assets, string targetRoot, string indexText, bool hasBundledSongs, Action<int, int>? progress) {
 		string[] index = indexText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-#if QUEST
-		QuestAssets.Extract(targetRoot, index, assets.Open, progress);
-#else
 		int done = 0;
 		byte[] buffer = new byte[256 * 1024];
 		foreach (string rel in index) {
@@ -80,7 +92,6 @@ public static class AssetExtractor {
 			if ((done & 63) == 0) progress?.Invoke(done, index.Length);
 		}
 		progress?.Invoke(index.Length, index.Length);
-#endif
 
 		if (hasBundledSongs)
 			ExtractBundledSongs(assets, targetRoot, progress);
@@ -98,10 +109,6 @@ public static class AssetExtractor {
 				}
 			}
 		} catch { }
-	}
-
-	private static bool AssetExists(AssetManager assets, string name) {
-		try { using var s = assets.Open(name); return true; } catch (Java.IO.FileNotFoundException) { return false; }
 	}
 
 	/// <summary>
@@ -142,4 +149,5 @@ public static class AssetExtractor {
 			try { File.Delete(tmp); } catch { }
 		}
 	}
+#endif
 }

@@ -24,8 +24,9 @@ internal sealed class QuestStartup(ThreadStart renderMain, Action resumeRenderin
 
 	public void Join(TimeSpan timeout) => _thread?.Join(timeout);
 
-	// Run on the GL thread. Never construct a game against a partially prepared data root.
-	public static void PrepareData(string root, string stamp, Func<string> readIndex, Action<string> extract) {
+	// Never construct a game against a partially prepared data root.
+	public static void PrepareData(string root, string stamp, Func<string> readIndex, Action<string> extract, CancellationToken stop = default) {
+		stop.ThrowIfCancellationRequested();
 		string marker = Path.Combine(root, ".assets_version");
 		bool ready = false;
 		string index;
@@ -52,9 +53,15 @@ internal sealed class QuestStartup(ThreadStart renderMain, Action resumeRenderin
 			extract(index);
 			if (MissingData(root, packagedSkins) is string missing)
 				throw new InvalidDataException($"Missing {missing} after extraction. Rebuild OpenTaiko VR with the required game data and skin.");
-			File.WriteAllText(marker, stamp);
 		}
-		Directory.CreateDirectory(Path.Combine(root, "Songs"));
+		stop.ThrowIfCancellationRequested();
+		try {
+			Directory.CreateDirectory(Path.Combine(root, "Songs"));
+			if (!ready) File.WriteAllText(marker, stamp);
+		} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+			File.Delete(marker);
+			throw;
+		}
 	}
 
 	private static string? MissingData(string root, Dictionary<string, SkinFiles> packagedSkins) {

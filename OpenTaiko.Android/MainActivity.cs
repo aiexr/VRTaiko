@@ -21,8 +21,8 @@ namespace OpenTaiko.Android;
 /// A dedicated render thread owns the GL context, game (NLua is thread-affine) and frame loop.
 /// Phone blits the hosted frame to a SurfaceView. Quest renders offscreen and shares the
 /// game texture with OpenXR; it must not wait for a phone window to start or resume.
-/// Init order matters and mirrors the iOS host: audio props → storage roots/extraction →
-/// input devices → GL context → game ctor → InitWithExternalContext.
+/// Quest creates its shared EGL context and cabinet before installation so the
+/// player can see progress and retry without a working game data directory.
 /// </summary>
 #if QUEST
 [IntentFilter(new[] { "android.intent.action.MAIN" }, Categories = new[] {
@@ -71,7 +71,7 @@ public class MainActivity : Activity
 	private int _fbo, _fboTex, _fboDepth, _fboW, _fboH;
 #if QUEST
 	private QuestHost? _quest;
-	private bool _questGameInitialized;
+	private volatile bool _questGameInitialized;
 	private readonly object _questPauseGate = new();
 	private volatile bool _questPausePending;
 	private const string FirstQuestFrame = "first successful managed presentation";
@@ -115,21 +115,9 @@ public class MainActivity : Activity
 		Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
 		CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 		Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-#if QUEST
-		string? dataRoot = GetExternalFilesDir(null)?.AbsolutePath;
-		if (string.IsNullOrWhiteSpace(dataRoot)) {
-			global::Android.Util.Log.Error("OpenTaiko", $"Quest startup failed: {QuestStorageError}\n{QuestStageStatus}");
-			_loadingLabel = CreateLoadingLabel($"Startup failed:\n{QuestStorageError}");
-			SetContentView(_loadingLabel);
-			ApplyImmersiveMode();
-			return;
-		}
-		CrashLog.Install(dataRoot);
-#else
-		CrashLog.Install(GetExternalFilesDir(null)!.AbsolutePath);
-#endif
-		CrashLog.FlushPreviousCrashLogs();
 #if !QUEST
+		CrashLog.Install(GetExternalFilesDir(null)!.AbsolutePath);
+		CrashLog.FlushPreviousCrashLogs();
 		global::Android.Util.Log.Info("OpenTaiko",
 			$"MONO_ENV_OPTIONS='{System.Environment.GetEnvironmentVariable("MONO_ENV_OPTIONS")}'");
 #endif
@@ -154,7 +142,32 @@ public class MainActivity : Activity
 	}
 
 #if QUEST
-	private const string QuestStorageError = "OpenTaiko VR cannot access its game data storage. Check headset storage availability and free space, then close and reopen the app.";
+	private bool InstallQuestData(QuestHost host) {
+		string? ResolveRoot() {
+			global::Android.Util.Log.Info("OpenTaiko", "Quest: checking game data storage and packaged assets");
+			try { return GetExternalFilesDir(null)?.AbsolutePath; }
+			catch (Java.Lang.SecurityException ex) { throw new UnauthorizedAccessException("Quest storage access denied.", ex); }
+		}
+		void Install(string root, Action<int, int> progress, CancellationToken stop) {
+			try { AssetExtractor.EnsureExtracted(this, root, progress, stop); }
+			catch (Java.IO.IOException ex) { throw new IOException("Could not read packaged assets.", ex); }
+			stop.ThrowIfCancellationRequested();
+			Directory.SetCurrentDirectory(root);
+			CrashLog.Install(root);
+			CrashLog.FlushPreviousCrashLogs();
+		}
+		InstallCommand Present(InstallPhase phase, int percent) {
+			while (_running && _paused) _wake.WaitOne();
+			if (!_running) return InstallCommand.Exit;
+			var command = host.PresentInstallation(phase, percent);
+			if (command == InstallCommand.Exit) _exitRequested = true;
+			return command;
+		}
+		return QuestInstallation.Run(ResolveRoot, Install, Present, error => {
+			global::Android.Util.Log.Error("OpenTaiko", $"Quest installation failed. {QuestStageStatus}\n{error}");
+			RunOnUiThread(() => _loadingLabel!.Text = $"Installation failed:\n{error.Message}\nPress A to retry in VR.");
+		});
+	}
 #endif
 
 	private TextView CreateLoadingLabel(string text) {
@@ -460,6 +473,22 @@ public class MainActivity : Activity
 
 	// ── game bring-up (on the render thread; mirrors GameViewController.InitializeGame order) ────
 	private void InitializeGameOnRenderThread() {
+#if QUEST
+		// The cabinet and its glyphs live in the APK, not the writable data root.
+		var gl = _glContext = new AndroidGLContext();
+		gl.BindOffscreen();
+		CompleteQuestStage("EGL initialization");
+		while (_running && _paused) _wake.WaitOne();
+		if (!_running) return;
+		_quest = new QuestHost(this);
+		CompleteQuestStage("native Quest host creation");
+		if (!InstallQuestData(_quest)) {
+			_running = false;
+			return;
+		}
+		CompleteQuestStage("asset extraction");
+		if (!_running) return;
+#endif
 		// 1) Audio: the device's native rate + burst size make BASS's AAudio output take the
 		//    low-latency fast-mixer path (see FDK CSoundDeviceBASS.Android.cs).
 		var audioManager = (AudioManager?)GetSystemService(AudioService);
@@ -473,51 +502,29 @@ public class MainActivity : Activity
 			RequestAudioFocus(audioManager);
 		}
 
-		// 2) Storage: extract bundled data once, then root the whole game there (the shared code
-		//    resolves everything against the current directory).
-#if QUEST
-		// Storage may have become unavailable since the activity was created.
-		string? dataRoot = GetExternalFilesDir(null)?.AbsolutePath;
-		if (string.IsNullOrWhiteSpace(dataRoot)) throw new IOException(QuestStorageError);
-#else
+#if !QUEST
+		// 2) Phone storage and optional soundtrack.
 		string dataRoot = GetExternalFilesDir(null)!.AbsolutePath;
-#endif
 		AssetExtractor.EnsureExtracted(this, dataRoot, (done, total) =>
 			RunOnUiThread(() => _loadingLabel!.Text = $"Preparing game data… {done}/{total}"));
-#if QUEST
-		CompleteQuestStage("asset extraction");
-#else
 		Directory.CreateDirectory(Path.Combine(dataRoot, "Songs"));
 		// Offer the full official soundtrack as an in-app download (resumable; user can decline).
 		global::OpenTaiko.SoundtrackDownloader.EnsureSoundtrack(new AndroidSoundtrackDownloadHost(this), dataRoot,
 			s => RunOnUiThread(() => { if (_loadingLabel != null) _loadingLabel.Text = s; }));
-#endif
 		Directory.SetCurrentDirectory(dataRoot);
+#endif
 
 		// 3) Input + GL context, then the game itself.
-#if QUEST
-		if (!_running) return;
-#endif
 		_input = new CInputKeyboard_Android();
 		global::OpenTaiko.OpenTaiko.ExternalInputDevices = new List<FDK.IInputDevice> { _input };
 
 #if QUEST
-		// RenderMain owns teardown from the moment each resource is acquired.
-		var gl = _glContext = new AndroidGLContext();
-		gl.BindOffscreen();
-		CompleteQuestStage("EGL initialization");
-		if (!_running) return;
 		FDK.Game.HostExitRequested = () => { _exitRequested = true; _running = false; _wake.Set(); };
 		_game = new global::OpenTaiko.OpenTaiko();
 		if (!_running) return;
 		_game.InitWithExternalContext(gl, FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
 		_questGameInitialized = true;
 		CompleteQuestStage("external game-context initialization");
-		// A long first extraction can outlive the first foreground interval.
-		while (_running && _paused) _wake.WaitOne();
-		if (!_running) return;
-		_quest = new QuestHost(this);
-		CompleteQuestStage("native Quest host creation");
 #else
 		_glContext = new AndroidGLContext();
 		_glContext.CreateWindowSurface(_surfaceView!.Holder!.Surface!);
@@ -604,7 +611,7 @@ public class MainActivity : Activity
 		// During gameplay, pulse ESC and render one frame so the in-game pause engages (iOS parity),
 		// then idle the loop and silence BASS.
 #if QUEST
-		if (!_running || _quest == null) {
+		if (!_running || !_questGameInitialized) {
 			_paused = true;
 			return;
 		}
@@ -649,7 +656,7 @@ public class MainActivity : Activity
 
 	private void ResumeRendering() {
 #if QUEST
-		if (_quest != null)
+		if (_questGameInitialized)
 #endif
 		try { Bass.Start(); } catch { }
 		_paused = false;
@@ -659,7 +666,7 @@ public class MainActivity : Activity
 	public override void OnTrimMemory(TrimMemory level) {
 		base.OnTrimMemory(level);
 #if QUEST
-		if (!_running || _quest == null) return;
+		if (!_running || !_questGameInitialized) return;
 #endif
 		if (level >= TrimMemory.RunningLow) {
 			_renderActions.Enqueue(() =>

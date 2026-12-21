@@ -129,11 +129,39 @@ void Scene::draw(const Drum& g, float aspect)
         }
         box({side*.96f,-.04f,-1.48f},{.014f,.54f,.012f},gold);
         cylinder({side*.82f,-.75f,-1.15f},{side*.82f,-.75f,-1.128f},.10f,0x111426,32);
-        if (side < 0 || g.pitch.editing)
+        if (side < 0 || g.pitch.editing || g.installation != InstallPhase::Off)
             for (int j=0; j<5; ++j)
                 cylinder({side*(.66f+j*.07f),.65f,-1.48f},{side*(.66f+j*.07f),.65f,-1.455f},.024f,gold);
     }
     text(0,.65f,.092f,"OpenTaiko VR",milk);
+    if (g.installation != InstallPhase::Off)
+    {
+        if (g.installFailed())
+        {
+            bool storage=g.installation==InstallPhase::StorageError;
+            text(0,.28f,.063f,storage ? "STORAGE UNAVAILABLE" : "CHECK GAME DATA",gold);
+            text(0,.09f,.044f,storage ? "Free space or restore storage access." : "Check the packaged files and skin.",milk);
+            text(0,-.04f,.041f,"Keep your songs and saves.",milk);
+            text(0,-.25f,.065f,"A  Retry      B  Exit",cyan);
+        }
+        else
+        {
+            bool checking=g.installation==InstallPhase::Checking;
+            bool starting=g.installation==InstallPhase::Starting;
+            text(0,.27f,.063f,checking ? "CHECKING GAME DATA" : starting ? "STARTING GAME" : "INSTALLING GAME DATA",gold);
+            if (!checking)
+            {
+                char label[16];
+                std::snprintf(label,sizeof(label),"%d%%",g.percent);
+                text(0,.07f,.084f,label,milk);
+                box({0,-.08f,-1.48f},{.65f,.023f,.003f},0x484961);
+                float half=.65f*g.percent/100;
+                if (half>0) box({half-.65f,-.08f,-1.47f},{half,.023f,.003f},cyan);
+            }
+            if (!starting) text(0,-.25f,.041f,"The game will start automatically.",milk);
+        }
+        return;
+    }
     if (!g.pitch.editing)
     {
         box({.80f,.645f,-1.47f},{.19f,.052f,.01f},0x131525);

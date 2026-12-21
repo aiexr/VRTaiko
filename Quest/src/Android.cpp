@@ -285,8 +285,11 @@ public:
         renderer->createEyes(instance,system,session);
     }
 
-    int64_t present(GLuint texture, float ratio)
+    int64_t present(GLuint texture, float ratio, InstallPhase phase=InstallPhase::Off, int percent=0)
     {
+        if (game.installation != phase) game.resetTracking();
+        game.installation = phase;
+        game.percent = percent;
         events();
         if (exit) return -1;
         if (!running)
@@ -299,6 +302,8 @@ public:
         renderer->makeCurrent();
         frame();
         glFinish();
+        if (phase != InstallPhase::Off)
+            return game.keys[2] == Escape ? -1 : game.keys[2] == Enter ? 1 : 0;
         uint32_t result=0;
         for (int i=0; i<4; ++i) result |= uint32_t(game.keys[i]) << (8*i);
         return result;
@@ -390,6 +395,13 @@ extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect)
     RestoreContext restore;
     glFinish();
     try { return app->present(texture,aspect); }
+    catch (const std::exception& e) { LOG("%s",e.what()); return -1; }
+}
+
+extern "C" int quest_install_frame(vr::App* app, vr::InstallPhase phase, int percent)
+{
+    RestoreContext restore;
+    try { return static_cast<int>(app->present(0,0,phase,percent)); }
     catch (const std::exception& e) { LOG("%s",e.what()); return -1; }
 }
 

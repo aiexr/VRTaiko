@@ -62,6 +62,14 @@ void Drum::update(Input next, float dt)
     bool openOrReset = next.pitch && !input.pitch && !syncControls;
     bool ok = next.ok && !input.ok && !syncControls;
     bool back = next.back && !input.back && !syncControls;
+    if (installation != InstallPhase::Off)
+    {
+        // Consume all controller events before gameplay, including held A on retry.
+        if (installFailed()) keys[2] = back ? Escape : ok ? Enter : None;
+        input = next;
+        syncControls = false;
+        return;
+    }
     float magnitude = std::max(std::abs(next.x),std::abs(next.y));
     Key move = None;
     if (magnitude < .35f) { direction = None; repeat = 0; }
