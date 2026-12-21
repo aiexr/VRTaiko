@@ -1,44 +1,33 @@
-# OpenTaiko VR Practice
+# OpenTaiko VR
 
-Play a taiko drum on Meta Quest with two Touch controllers. Strike the cream head for **Don** or the cyan rim for **Ka**. The cabinet counts each separately while you play along with a metronome.
+Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on a virtual arcade cabinet with two Quest Touch controllers. Hit the cream drumhead for **Don** and the blue rim for **Ka**.
 
-![The rooftop practice cabinet at 120 BPM with two sticks over the drum](Quest/screenshots/practice.png)
-
-*Desktop render of the practice scene with simulated controllers. [See the stick angle controls](Quest/screenshots/pitch.png).*
+This experimental port targets Quest 2, Pro, 3 and 3S. The APK builds on macOS. A full song on a headset still needs verification.
 
 ## Install on Quest
 
-[Download the source ZIP](https://github.com/aiexr/opentaiko-vr/archive/refs/heads/main.zip) and extract it. There’s no prebuilt APK yet. The app targets Quest 2, Pro, 3 and 3S. Headset testing is still pending.
+[Download the source](https://github.com/aiexr/opentaiko-vr/archive/refs/heads/main.zip) and follow the [build guide](Quest/README.md#build-the-game). There’s no public APK yet.
 
-1. Set up the [Android build tools](Quest/README.md#standalone-drum-practice) on your computer. Open a terminal in the extracted folder.
-2. [Enable Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect your Quest over USB and approve debugging in the headset.
-3. Build and install the practice app.
+With [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/) enabled, connect your Quest over USB, approve debugging and run this from the project folder.
 
-   ```sh
-   ./Quest/build-apk.sh
-   adb install -r Quest/build/OpenTaiko-Practice.apk
-   ```
+```sh
+adb install -r Quest/build/OpenTaiko-VR.apk
+```
 
-4. Open **Library → Unknown Sources → OpenTaiko VR Practice**. You can unplug the cable. Practice runs on the headset without songs or a PC.
+Open **Library → Unknown Sources → OpenTaiko VR**. The separate **OpenTaiko VR Practice** app only has a drum and metronome.
 
-## Play
+## Play a song
 
-Face forward and press **Y** to place the drum. Press **A** to start the click. Try **Don · Don · Ka · Ka**, alternating hands. Lift the stick tip at least 2.5 cm between hits.
+1. On first launch, choose a language, set the volume and select **Continue**. Press **A** when OpenTaiko asks for Enter.
+2. Choose **Performance Mode**, select one player and pick **Rooftop** on Easy or Normal.
+3. Match the notes as they reach the target. Lift each stick between hits.
 
-| Control | Action |
-| --- | --- |
-| Left thumbstick | Up or right adds 5 BPM. Down or left subtracts 5 BPM. Range is 40–220 BPM. |
-| A | Start or stop the metronome |
-| B | Stop and clear both counters |
-| Y | Recenter the drum |
-| X | Adjust both sticks’ angle |
+Use the left thumbstick to navigate, **A** to confirm, **B** to go back and **Y** to recenter. Press **X** for drum setup. Point at **+** or **−** and pull either trigger.
 
-While adjusting, move the left thumbstick left or right to lower or raise the tips. **X** resets the preview to zero. **A** saves and **B** cancels. Hits are off until you leave the preview.
+![Drum setup with the right controller pointing at the height adjustment](Quest/screenshots/pitch.png)
 
-## Can I play songs?
+*Desktop render with simulated controllers.*
 
-Practice is a standalone instrument. The [experimental Android host](Quest/README.md#experimental-game-host) aims to run the full game in VR. It needs a separate build, game data and your own authorized charts and audio. The next step is to verify startup and play through a song on Quest.
+To add songs, close the game and copy each TJA chart and its audio together into `Android/data/dev.opentaiko.quest/files/Songs/` on the headset. Reopen the game.
 
-For the desktop rhythm game, see [OpenTaiko](https://github.com/0auBSQ/OpenTaiko). This is an independent fork.
-
-[MIT license](LICENSE) · [Credits and third-party licenses](THIRD_PARTY_NOTICES.md)
+Independent fork · [MIT license](LICENSE) · [Credits and redistribution notes](THIRD_PARTY_NOTICES.md)

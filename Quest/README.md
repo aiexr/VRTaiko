@@ -1,31 +1,52 @@
 # OpenTaiko VR for Quest
 
-## Standalone drum practice
+## Build the game
 
-Use Bash on macOS or Linux with JDK 17+, curl, zip, unzip, gzip, shasum and
+On macOS, install Git, Python 3, JDK 21, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
 the [Android SDK command-line tools](https://developer.android.com/studio#command-tools).
-The build has been checked on macOS. Set `ANDROID_HOME` to your SDK directory
-(the macOS default is `$HOME/Library/Android/sdk`). With `sdkmanager` on your
-path, run from the repository root.
+Run from the repository root. Adjust the SDK path if needed.
 
 ```sh
-sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
-export PATH="$ANDROID_HOME/platform-tools:$PATH"
-./Quest/build-apk.sh
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.1.0" "ndk;28.2.13676358" "cmake;3.22.1"
+dotnet workload install android
 ```
 
-The script downloads the checksum-pinned OpenXR loader 1.1.49 and creates
-`Quest/build/OpenTaiko-Practice.apk` (arm64, `dev.opentaiko.quest.practice`).
-The default build uses a local debug key. [Install with adb](../README.md#install-on-quest)
-or choose **Install APK file from folder on computer** in SideQuest and select
-the APK. Updates need the same signing key. Back up local data before changing keys.
+For local use, [prepare-game.sh](prepare-game.sh) fetches the [matching OpenTaiko data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko),
+BASS, FFmpeg and its mobile bindings. Existing data folders and native libraries
+are left in place. Review [third-party terms](../THIRD_PARTY_NOTICES.md) before use.
+Keep the full APK private pending redistribution clearance.
+
+```sh
+./Quest/prepare-game.sh
+./Quest/build-apk.sh
+adb install -r Quest/build/OpenTaiko-VR.apk
+```
+
+The default arm64 build uses the local Android debug key. You can also install
+`Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **OpenTaiko VR** under
+**Unknown Sources**. Updates need the same key. Back up songs and saves first.
+
+The Android build reports duplicate native inputs and 16 KB page-size warnings
+for several native dependencies. This is a local test build. Check the target
+device and resolve the library warnings before distributing it.
+
+## Standalone drum practice
+
+For the metronome only, use the JDK and Android SDK above and run
+`./Quest/build-apk.sh --practice`. This builds `Quest/build/OpenTaiko-Practice.apk`
+(`dev.opentaiko.quest.practice`) without .NET or game data.
+
+![Practice cabinet, desktop render](screenshots/practice.png)
 
 ### Signing a practice release
 
 Keep the keystore outside the repository. Set `QUEST_KEYSTORE` to its absolute
 path and `QUEST_KEY_ALIAS` to the release alias. Increase the version code and
 version name in [AndroidManifest.xml](AndroidManifest.xml) for each update.
-Run `./Quest/build-apk.sh --release` and enter passwords at the signer prompts.
+Run `./Quest/build-apk.sh --practice --release` and enter passwords at the signer prompts.
 The script checks the signature, alignment and packaged assets before writing
 `Quest/build/OpenTaiko-Practice-release.apk`. Compare the signer fingerprint
 with the expected release certificate using [apksigner](https://developer.android.com/tools/apksigner)
@@ -47,68 +68,15 @@ and a short pulse in the striking controller.
 | A | Toggle metronome | Enter |
 | B | Stop and clear counts | Escape |
 | Y | Recenter | Recenter |
-| X | [Stick pitch](#controller-pitch-calibration) | [Stick pitch](#controller-pitch-calibration) |
+| X | [Drum setup](#drum-setup) | [Drum setup](#drum-setup) |
 
 ## Experimental game host
 
-**The full game requires a separate Android host.** OpenTaiko VR Practice
-is a standalone instrument and does not launch the full game. The managed
-host build and successful startup on Quest remain unverified.
-
-1. **Prepare authorized dependencies and game data.** Follow the
-   [Android host guide](../OpenTaiko.Android/README.md) to prepare .NET 10
-   Android and authorized arm64 BASS and FFmpeg libraries. Supply authorized
-   upstream game data and skin assets under `OpenTaiko/` (`System`, `Global`,
-   `.init`, `Lang` and `Databases`).
-
-2. **Build the native libraries.** Set up the toolchain described under
-   [Standalone drum practice](#standalone-drum-practice) and run
-   `./Quest/build-apk.sh` from the repository root. The resulting
-   `Quest/build/OpenTaiko-Practice.apk` is not the full-game APK.
-
-3. **Build the Quest Android host.** From the repository root, run:
-
-   ```sh
-   dotnet build OpenTaiko.Android/OpenTaiko.Android.csproj -c Debug -r android-arm64 \
-     -p:Quest=true -p:UseVendoredFFmpeg=true
-   ```
-
-   This opt-in build targets `dev.opentaiko.quest`. The normal phone build
-   is unchanged. The exact host APK filename and output path are unconfirmed;
-   identify the installable APK from the Android build output by its package.
-
-4. **Install the host with SideQuest.** Before upgrading an existing host,
-   follow the [song backup guidance](#troubleshooting-full-game-startup).
-   Follow the [SideQuest instructions](#standalone-drum-practice),
-   selecting the host APK from step 3 instead of the practice APK. Confirm
-   installation succeeds.
-
-5. **Launch the full game.** Open **App Library → Unknown Sources** and
-   select the installed host corresponding to `dev.opentaiko.quest`, not
-   **OpenTaiko VR Practice**. The cabinet checks the data bundled in the APK,
-   shows installation progress and starts the game automatically. No soundtrack
-   download is needed. If interrupted, reopen the host to resume. Wait for the
-   game to start before transferring charts. Follow [Verify full-game startup and resume](#verify-full-game-startup-and-resume)
-   to check for a visible, responsive game menu.
-
-6. **Transfer and play a test song.** Close the host and reconnect the Quest
-   to your computer for file transfer if needed. Copy an authorized chart and
-   its matching audio into the host-created directory
-   `Android/data/dev.opentaiko.quest/files/Songs`. If the directory is missing,
-   check startup and extraction before continuing. Reopen the host and follow
-   [Verify the first playable song](#verify-the-first-playable-song) to check
-   chart selection, loading, tracked-stick judgments, audio, haptics and return
-   to the menu. Also check tracking, recentering, simultaneous strikes and
-   readability on the headset.
-
-If startup fails, begin with [Troubleshooting full-game startup](#troubleshooting-full-game-startup).
-For interrupted extraction or updates, see [Verify asset extraction and upgrade recovery](#verify-asset-extraction-and-upgrade-recovery).
-
-The host shares the existing game framebuffer with a second GLES context,
-fits the texture to the cabinet and queues HID pulses for the next game
-update. Native Android text-entry dialogs have no VR equivalent yet.
-Adjust [stick pitch](#controller-pitch-calibration) from a menu before
-starting a song. The editor blocks controller input but does not pause the chart.
+`dev.opentaiko.quest` runs the Android game on the cabinet. First launch extracts
+the game data, including the boot and title stages and [Rooftop](rooftop.py).
+See [Play a song](../README.md#play-a-song) for the menu path and song folder.
+The cabinet displays the game framebuffer and sends drum and menu inputs to
+OpenTaiko. Native Android text dialogs have no VR equivalent yet.
 
 ### Verify full-game startup and resume
 
@@ -134,10 +102,7 @@ exact error messages from the headset or Android diagnostics.
 
 ### Verify the first playable song
 
-These are headset acceptance criteria, not verified gameplay results. Use a
-familiar authorized chart with clearly separated head and rim notes. After
-transferring the chart and audio as described in step 6, reopen the host and
-start from the responsive game menu.
+Start from the game menu with **Rooftop** or another authorized chart.
 
 - [ ] **Select a chart:** Use the left thumbstick and A to navigate to song
   selection and choose the test chart. Confirm its title and intended
@@ -223,27 +188,22 @@ to a separate location before changing the installation. Verify the backup.
 Do not clear app data, uninstall or delete the app's files to troubleshoot a
 stall. If storage is inaccessible, restore access before attempting a backup.
 
-## Controller pitch calibration
+## Drum setup
 
-Press **X** to open **Stick pitch** on the cabinet. Watch both sticks as you
-move the **left thumbstick** left to lower the tips or right to raise them.
-Flick for **1°** or hold to repeat. Both hands share one angle from **−30°
-to +30°**. The sticks stay **34 cm** long.
+Press **X** before starting a song. Aim either controller at **+** or **−**
+and squeeze its trigger. Stick angle ranges from −30° to +30°. Height and
+distance each allow 10 cm of adjustment in either direction.
 
-- **X** previews neutral (**0°**). Press **A** to keep it.
-- **A** saves the preview for this app and returns to play. If saving fails,
-  retry with **A** or cancel with **B**.
-- **B** discards the preview and restores the last saved angle.
-- **Y** recenters the cabinet without changing pitch.
-
-Practice and the experimental host save their settings separately. Missing or
-invalid settings start at **0°**. Hits and menu actions are disabled during
-preview. After closing the editor, lift each tip at least **2.5 cm** above
-the drum before striking.
+**A** saves, **B** cancels and **X** resets the selected row. The two apps
+save settings separately. Setup blocks strikes and menu input while the song
+keeps playing.
 
 ### Acceptance checklist
 
-Run these checks on a headset in each build:
+Run these checks on a headset in each build.
+
+- [ ] Aim with either hand. Confirm one change per trigger pull, including on
+  unselected rows. Check the three footer buttons and that hits follow the drum.
 
 - [ ] At 0°, both sticks match their original orientation. Check −30°, +30°
   and intermediate angles. Each adjustment changes pitch by 1° without wrapping
@@ -368,10 +328,15 @@ The managed startup checks run without external game assets.
 dotnet test OpenTaiko.Tests/OpenTaiko.Tests.csproj --filter FullyQualifiedName~QuestStartupTests
 ```
 
+To test first launch from a built game APK, including Lua validation and both charts, run
+
+```sh
+QUEST_APK="$PWD/Quest/build/OpenTaiko-VR.apk" dotnet test OpenTaiko.Tests/OpenTaiko.Tests.csproj
+```
+
 The full managed suite also reads the upstream English language file, nameplate
-pack and Open-World Memories note and judge sheets. Use a separate checkout with
-matching [upstream data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko)
-for these tests. Keep that data out of the practice package.
+pack and Open-World Memories note and judge sheets. Use the matching [upstream data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko)
+from `prepare-game.sh`.
 
 ## Sources
 
