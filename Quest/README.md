@@ -2,17 +2,41 @@
 
 ## Standalone drum practice
 
-Run `./Quest/build-apk.sh` from the repo root. The script builds and signs
-`Quest/build/OpenTaiko-Practice.apk` (arm64, package `dev.opentaiko.quest.practice`).
-It uses JDK 17+, Android SDK platform 36, build-tools 35.0.0, NDK 28.2.13676358,
-CMake 3.22.1 and the checksum-pinned OpenXR Android loader 1.1.49. Set
-`ANDROID_HOME` if the SDK is outside `~/Library/Android/sdk`. No PC connection,
-songs or game data are required at runtime.
+Use Bash on macOS or Linux with JDK 17+, curl, zip, unzip, gzip, shasum and
+the [Android SDK command-line tools](https://developer.android.com/studio#command-tools).
+The build has been checked on macOS. Set `ANDROID_HOME` to your SDK directory
+(the macOS default is `$HOME/Library/Android/sdk`). With `sdkmanager` on your
+path, run from the repository root.
+
+```sh
+sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+./Quest/build-apk.sh
+```
+
+The script downloads the checksum-pinned OpenXR loader 1.1.49 and creates
+`Quest/build/OpenTaiko-Practice.apk` (arm64, `dev.opentaiko.quest.practice`).
+The default build uses a local debug key. [Install with adb](../README.md#install-on-quest)
+or choose **Install APK file from folder on computer** in SideQuest and select
+the APK. Updates need the same signing key. Back up local data before changing keys.
+
+### Signing a practice release
+
+Keep the keystore outside the repository. Set `QUEST_KEYSTORE` to its absolute
+path and `QUEST_KEY_ALIAS` to the release alias. Increase the version code and
+version name in [AndroidManifest.xml](AndroidManifest.xml) for each update.
+Run `./Quest/build-apk.sh --release` and enter passwords at the signer prompts.
+The script checks the signature, alignment and packaged assets before writing
+`Quest/build/OpenTaiko-Practice-release.apk`. Compare the signer fingerprint
+with the expected release certificate using [apksigner](https://developer.android.com/tools/apksigner)
+before distributing it.
+
+### Controls
 
 Face forward at a comfortable playing height. Y repositions the cabinet relative
 to the headset. The virtual sticks extend 34 cm from each controller. Strike the
 cream head or cyan rim, then lift the tip at least 2.5 cm above the surface.
-The cabinet shows separate hit counts. Each contact gives an audio cue, a flash
+The cabinet shows separate hit counts. Each contact triggers an audio cue, a flash
 and a short pulse in the striking controller.
 
 | Input | Practice | OpenTaiko Android host |
@@ -55,7 +79,7 @@ host build and successful startup on Quest remain unverified.
 
 4. **Install the host with SideQuest.** Before upgrading an existing host,
    follow the [song backup guidance](#troubleshooting-full-game-startup).
-   Follow the [SideQuest installation steps](../README.md#2-install-with-sidequest),
+   Follow the [SideQuest instructions](#standalone-drum-practice),
    selecting the host APK from step 3 instead of the practice APK. Confirm
    installation succeeds.
 
@@ -338,9 +362,20 @@ cmake --build Quest/build/host
 ctest --test-dir Quest/build/host --output-on-failure
 ```
 
+The managed startup checks run without external game assets.
+
+```sh
+dotnet test OpenTaiko.Tests/OpenTaiko.Tests.csproj --filter FullyQualifiedName~QuestStartupTests
+```
+
+The full managed suite also reads the upstream English language file, nameplate
+pack and Open-World Memories note and judge sheets. Use a separate checkout with
+matching [upstream data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko)
+for these tests. Keep that data out of the practice package.
+
 ## Sources
 
-The original room uses Charlotte Baglioni’s [Tatami Mat](https://polyhaven.com/a/tatami_mat)
+The rooftop uses Charlotte Baglioni’s [Tatami Mat](https://polyhaven.com/a/tatami_mat)
 from Poly Haven under [CC0](https://polyhaven.com/license), repeated every 1.8 m.
 The [1K diffuse map](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/tatami_mat/tatami_mat_diff_1k.jpg)
 has SHA-256 `0e2b114ffed34f6235c8a4d58fd2488f117a64484ffa3acffdc24390f07be2a9`.
