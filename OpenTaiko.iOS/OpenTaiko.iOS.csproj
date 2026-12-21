@@ -102,6 +102,8 @@
        into the app bundle preserving directory structure. Content items from the referenced
        OpenTaiko project get dropped for files with unrecognized extensions (.ogg, .wav, etc.). -->
   <ItemGroup>
+    <BundleResource Include="..\LICENSE" Link="Licenses\OpenTaiko-MIT.txt" />
+    <BundleResource Include="..\OpenTaiko\Licenses\**\*" Link="Licenses\%(RecursiveDir)%(Filename)%(Extension)" />
     <BundleResource Include="..\OpenTaiko\Databases\**" Link="Databases\%(RecursiveDir)%(Filename)%(Extension)" />
     <BundleResource Include="..\OpenTaiko\Global\**" Link="Global\%(RecursiveDir)%(Filename)%(Extension)" />
     <BundleResource Include="..\OpenTaiko\Lang\**" Link="Lang\%(RecursiveDir)%(Filename)%(Extension)" />

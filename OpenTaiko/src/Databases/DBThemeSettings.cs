@@ -160,7 +160,7 @@ internal class DBThemeSettings : IDisposable {
 	/// <summary>SkinSettings_[skin folder name].db3: characters a file name can't hold become %XX (UTF-8), and a name
 	/// over MaxSkinNameLength is cut and ends with 8 hex digits of a hash of the full name.</summary>
 	internal static string SettingsFileName(string skinFolderPath) {
-		string name = System.IO.Path.GetFileName(skinFolderPath.TrimEnd('/', '\\'));
+		string name = System.IO.Path.GetFileName(skinFolderPath.Replace('\\', '/').TrimEnd('/'));
 		var sb = new StringBuilder();
 		for (int i = 0; i < name.Length; i++) {
 			char c = name[i];

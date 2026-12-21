@@ -7,7 +7,7 @@ import java.io.*;
 // Bake the menu glyphs with the build JDK. The APK needs no font rasterizer.
 class FontAtlas {
     public static void main(String[] args) throws Exception {
-        Font font = new Font(Font.SANS_SERIF, Font.BOLD, 68);
+        Font font = Font.createFont(Font.TRUETYPE_FONT, new File(args[1])).deriveFont(68f);
         BufferedImage atlas = new BufferedImage(16*96, 6*96, BufferedImage.TYPE_BYTE_GRAY);
         Graphics2D g = atlas.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

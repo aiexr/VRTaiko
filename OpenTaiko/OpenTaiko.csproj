@@ -26,6 +26,7 @@
     <Content Include="Global/**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Lang/**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Libs/**" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Condition="'$(BuildingAsLibrary)' != 'true'" />
+    <Content Include="..\LICENSE" Link="Licenses\OpenTaiko-MIT.txt" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Licenses/**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Songs/**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="System/**" CopyToOutputDirectory="PreserveNewest" />

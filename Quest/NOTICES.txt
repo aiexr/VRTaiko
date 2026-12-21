@@ -1,0 +1,23 @@
+OpenTaiko VR Practice
+
+Based on OpenTaiko by 0auBSQ and contributors (MIT, OpenTaiko.txt).
+OpenXR setup, rendering, glyph generation and packaging adapt the USC VR
+Quest port of unnamed-sdvx-clone (MIT, USC.txt). Modified for drum practice.
+https://github.com/0auBSQ/OpenTaiko
+https://github.com/Drewol/unnamed-sdvx-clone
+
+Menu glyphs from M+ 1p Medium (M+ FONTS PROJECT, mplus-fonts_E.txt).
+Tatami Mat by Charlotte Baglioni, Poly Haven, CC0 1.0.
+https://polyhaven.com/a/tatami_mat
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Khronos OpenXR Android loader and headers 1.1.49 (Apache-2.0.txt).
+Copyright 2017-2025 The Khronos Group Inc., 2017-2019 Valve Corporation
+and LunarG, Inc., 2019-2021 Collabora, Ltd., and 2016 Oculus VR, LLC.
+https://github.com/KhronosGroup/OpenXR-SDK/tree/release-1.1.49
+Includes JsonCpp (public domain or MIT, JsonCpp.txt), jnipp (MIT,
+jnipp.txt) and Android JNI wrappers (Boost, android-jni-wrappers.txt).
+
+Android NDK 28.2.13676358 native app glue (native_app_glue.txt,
+Apache-2.0.txt) and C++ runtime. NOTICE and NOTICE.toolchain include
+the NDK notices, including components used only at build time.

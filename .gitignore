@@ -101,3 +101,28 @@ OpenTaiko/System/Open-World Memories/Modules/Stages/experimentp.zip
 /OpenTaiko/System/Open-World Memories/Modules/Stages/mysterypod/
 /OpenTaiko/Global/Modules/Stages/mysterypod/
 /specs
+
+# Local credentials, builds and device state
+.DS_Store
+.env
+.env.*
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.apk
+*.idsig
+*.ipa
+/OpenTaiko/Saves.db3
+/OpenTaiko/*.db3-*
+
+# Separately supplied game content and platform libraries
+/OpenTaiko/Databases/
+/OpenTaiko/Global/
+/OpenTaiko/Lang/
+/OpenTaiko/System/
+/OpenTaiko/Songs/
+/OpenTaiko/Libs/
+/OpenTaiko/FFmpeg/
