@@ -17,8 +17,11 @@ class Scene
 public:
     std::vector<Vertex> vertices;
     std::array<uint8_t,96> advance{};
-    void draw(const Drum& game, float screenAspect=0);
+    void draw(const Drum& game, float screenAspect=0, float seconds=0);
 private:
+    std::vector<Vertex> background;
+    void terrace();
+    void train(float seconds);
     void quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alpha=255);
     void text(float x, float y, float size, std::string_view line, unsigned color, float depth=-1.47f);
     void box(Point center, Point half, unsigned color);

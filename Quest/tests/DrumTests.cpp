@@ -80,6 +80,28 @@ int main()
         }
         assert(screen==(aspect>0 ? 6 : 0));
     }
+    // The train moves outside the play area. Geometry stays deterministic
+    // across complete loops, including the cached skyline.
+    scene.draw(g,0,4);
+    auto first=scene.vertices;
+    scene.draw(g,0,5);
+    assert(scene.vertices.size()==first.size());
+    bool moved=false;
+    for (size_t i=0; i<first.size(); ++i)
+    {
+        Point p=first[i].position;
+        Point delta=scene.vertices[i].position-p;
+        if (dot(delta,delta)==0) continue;
+        assert(p.z < -4 && delta.x<0 && delta.y==0 && delta.z==0);
+        moved=true;
+    }
+    assert(moved);
+    scene.draw(g,0,20);
+    for (size_t i=0; i<first.size(); ++i)
+    {
+        Point delta=scene.vertices[i].position-first[i].position;
+        assert(dot(delta,delta)==0);
+    }
     // An installer frame is independent of the game texture and cannot send
     // gameplay actions. Require a fresh press after an error and at handoff.
     Drum installer;

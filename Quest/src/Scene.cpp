@@ -67,44 +67,150 @@ void Scene::cylinder(Point a, Point b, float radius, unsigned color, int sides)
         float angle = 6.2831853f*i/sides;
         return right*(radius*std::cos(angle))+up*(radius*std::sin(angle));
     };
+    // Quantize the light per face in cabinet space so both eyes see the
+    // same bands. Vertical lanterns need a horizontal light component.
+    constexpr Point light{-.48f,.68f,.55f};
     for (int i=0; i<sides; ++i)
     {
         auto p=radial(i), q=radial(i+1);
-        quad(a+p,a+q,b+q,b+p,shade(color,.78f+.21f*p.y/radius));
+        float facing=dot(p+q,light)/(2*radius);
+        float tone=facing<-.36f ? .45f : facing<.12f ? .67f : facing<.59f ? .84f : 1.f;
+        quad(a+p,a+q,b+q,b+p,shade(color,tone));
         quad(b,b+p,b+q,b,color);
         quad(a,a+p,a+q,a,color);
     }
 }
 
-void Scene::draw(const Drum& g, float aspect)
+// Build the fixed scenery once. Near and distant buildings sit at different
+// depths so the view from the terrace changes naturally as the player leans.
+void Scene::terrace()
 {
-    vertices.clear();
+    constexpr unsigned ink=0x211b3b, rail=0x522848, rose=0xff637d;
+    constexpr float edge=2.7f;
+    quad({-24,22,-24},{24,22,-24},{24,22,24},{-24,22,24},0x211c50);
+    for (int wall=0; wall<4; ++wall)
+    {
+        auto point=[wall](float x,float y,float depth) {
+            switch(wall)
+            {
+                case 0: return Point{x,y,-depth};
+                case 1: return Point{depth,y,x};
+                case 2: return Point{-x,y,depth};
+                default:return Point{-depth,y,-x};
+            }
+        };
+        auto panel=[&](float x,float y,float d,float w,float h,unsigned color) {
+            quad(point(x-w,y,d),point(x+w,y,d),point(x+w,y+h,d),point(x-w,y+h,d),color);
+        };
+        auto sky=[&](float low,float high,unsigned horizon,unsigned zenith) {
+            auto first=vertices.size();
+            panel(0,low,24,24,high-low,horizon);
+            for (int corner : {2,4,5})
+            {
+                auto& v=vertices[first+corner];
+                v.r=zenith>>16; v.g=zenith>>8; v.b=zenith;
+            }
+        };
+        sky(-24,-3,0x7d4b91,0xff9990);
+        sky(-3,4,0xff9990,0x9151a4);
+        sky(4,14,0x9151a4,0x403076);
+        sky(14,22,0x403076,0x211c50);
+
+        for (int row=0; row<2; ++row)
+        {
+            float depth=row ? 8.f : 15.f;
+            float step=row ? 1.45f : 1.15f;
+            int count=row ? 5 : 13;
+            for (int i=-count; i<=count; ++i)
+            {
+                int seed=(i+17)*37+wall*23+row*11;
+                float x=i*step, d=depth+(seed%5)*.22f;
+                float roof=row ? -.8f+.36f*(seed%7) : 1.2f+.51f*(seed%9);
+                float w=step*(.34f+.035f*(seed%5));
+                unsigned facade=row ? 0x39305f : 0x74448c;
+                panel(x,-8,d,w,roof+8,facade);
+                panel(x,roof,d,w*.52f,.16f,facade);
+                panel(x,roof-.055f,d-.01f,w,.045f,seed%3 ? 0xb36ca3 : 0x73a9ce);
+                float end=x+(x>0 ? -w : w);
+                quad(point(end,-8,d),point(end,roof,d),point(end,roof,d+.65f),
+                     point(end,-8,d+.65f),shade(facade,.76f));
+                for (int j=0; j<9; ++j)
+                    for (int k=-1; k<=1; ++k)
+                    {
+                        int window=(seed*(j+3)+k*17+j*j)%13;
+                        if (window<7) continue;
+                        panel(x+k*w*.58f,roof-.29f-j*.27f,d-.02f,w*.16f,.09f,
+                              row ? (window<10 ? 0x739bc8 : 0xffc781) : 0xc880b6);
+                    }
+            }
+        }
+
+        // Lacquered handrail, posts and hanging festival lights.
+        auto beam=[&](float x,float y,float w,float h,float thickness,unsigned color) {
+            box(point(x,y,edge),wall%2 ? Point{thickness,h,w} : Point{w,h,thickness},color);
+        };
+        beam(0,-.56f,edge,.045f,.065f,rail);
+        beam(0,-.51f,edge,.009f,.066f,rose);
+        beam(0,-1.34f,edge,.10f,.055f,ink);
+        beam(0,-1.22f,edge,.012f,.06f,0x398798);
+        for (int i=-6; i<6; ++i)
+        {
+            float x=i*.45f;
+            beam(x,-1.02f,.031f,.53f,.036f,rail);
+            if (i==-6) beam(x,.14f,.065f,1.69f,.065f,ink);
+            auto wire=[&](float u) { return point(u,.92f+.078f*u*u,edge); };
+            auto a=wire(x), b=wire(x+.45f);
+            Point drop{0,.014f,0};
+            quad(a,b,b-drop,a-drop,ink);
+            Point bulb=(a+b)*.5f-Point{0,.12f,0};
+            cylinder(bulb-Point{0,.09f,0},bulb+Point{0,.12f,0},.057f,ink,8);
+            cylinder(bulb-Point{0,.066f,0},bulb+Point{0,.079f,0},.081f,i%2 ? 0xff637d : 0xffdb85,10);
+        }
+    }
+    // The line disappears into the stations before the train loops.
+    for (float side : {-1.f,1.f})
+    {
+        box({side*10.f,-3.86f,-4.8f},{1.44f,4.14f,.85f},0x2d2851);
+        box({side*10.f,.23f,-4.8f},{1.48f,.036f,.89f},0xc75b8b);
+    }
+    box({0,-1.03f,-4.8f},{18,.085f,.19f},ink);
+    box({0,-1.01f,-4.6f},{18,.012f,.01f},rose);
+}
+
+void Scene::train(float seconds)
+{
+    // The ends of the line are behind the skyline. Only the cars move.
+    float lead=12.f-std::fmod(seconds,16.f)*1.8f;
+    for (int i=0; i<4; ++i)
+    {
+        float x=lead+i*1.43f;
+        box({x,-.76f,-4.8f},{.7f,.18f,.13f},0x444878);
+        box({x,-.89f,-4.66f},{.7f,.014f,.01f},0x58d8de);
+        for (int j=-3; j<=3; ++j)
+        {
+            float left=x+j*.185f-.066f;
+            quad({left,-.77f,-4.66f},{left+.132f,-.77f,-4.66f},
+                 {left+.132f,-.65f,-4.66f},{left,-.65f,-4.66f},0xffda91);
+        }
+    }
+}
+
+void Scene::draw(const Drum& g, float aspect, float seconds)
+{
+    if (background.empty())
+    {
+        terrace();
+        background.swap(vertices);
+    }
+    vertices=background;
+    train(seconds);
     constexpr unsigned cyan=0x2ee6ef, vermilion=0xf45337, gold=0xffb53a, milk=0xffedc7;
     // Poly Haven's woven mat covers 1.8 metres per repeat.
     for (int i : {0,1,2,0,2,3})
     {
         bool right=i==1 || i==2, far=i>=2;
-        vertices.push_back({{right?4.5f:-4.5f,-1.55f,far?-4.5f:4.5f},255,255,255,255,
-                            right?9.f:4.f,far?5.f:0.f});
-    }
-    box({0,1.75f,0},{4.4f,.05f,4.4f},0x221939);
-    for (int i=-3; i<=3; ++i)
-        box({i*1.2f,1.69f,0},{.025f,.02f,4.4f},i%2 ? cyan : 0xff8fbc);
-    for (float side : {-1.f,1.f})
-    {
-        box({0,0,side*4.4f},{4.4f,1.8f,.04f},0x372343);
-        box({side*4.4f,0,0},{.04f,1.8f,4.4f},0x382751);
-        for (int i=-3; i<=3; ++i)
-        {
-            Point p{side*2.6f,-.4f,i*1.12f};
-            unsigned accent = i%2 ? 0xff6098 : cyan;
-            box(p,{.41f,1.14f,.5f},0x222336);
-            box(p+Point{-.42f*side,.97f,0},{.04f,.1f,.48f},accent);
-            box(p+Point{-.42f*side,.36f,0},{.02f,.36f,.4f},i%2 ? 0x893570 : 0x2468a0);
-            box(p+Point{-.49f*side,-.16f,0},{.22f,.06f,.47f},accent);
-            for (int j=-2; j<=2; ++j)
-                box(p+Point{-.45f*side,.25f,.14f*j},{.01f,.1f+.05f*((j+i+5)%4),.042f},accent);
-        }
+        vertices.push_back({{right?2.7f:-2.7f,-1.55f,far?-2.7f:2.7f},255,255,255,255,
+                            right?7.f:4.f,far?3.f:0.f});
     }
     box({0,-.48f,-1.78f},{.99f,1.07f,.26f},0x713c28);
     box({0,.77f,-1.77f},{1.365f,.045f,.32f},0x72391d);
@@ -119,12 +225,14 @@ void Scene::draw(const Drum& g, float aspect)
         box({x,-.18f,-1.52f},{.16f,.018f,.06f},gold);
         box({x,.60f,-1.52f},{.16f,.018f,.06f},gold);
         // Warm ribbed paper lanterns in the cabinet side bays.
+        float pulse=g.flash[side<0 ? 0 : 1]*10;
+        unsigned paper=shade(0xffe3a1,.92f+.08f*pulse);
         cylinder({x,-.11f,-1.44f},{x,.53f,-1.44f},.084f,0xa5381e,24);
         for (int n=-9; n<=9; ++n)
         {
             float y=.21f+.03f*n;
             float radius=.157f-.0009f*n*n;
-            cylinder({x,y-.015f,-1.44f},{x,y+.015f,-1.44f},radius,0xffda85,28);
+            cylinder({x,y-.015f,-1.44f},{x,y+.015f,-1.44f},radius,paper,28);
             cylinder({x,y-.015f,-1.44f},{x,y-.011f,-1.44f},radius+.002f,0xc27d45,28);
         }
         box({side*.96f,-.04f,-1.48f},{.014f,.54f,.012f},gold);
@@ -133,7 +241,6 @@ void Scene::draw(const Drum& g, float aspect)
             for (int j=0; j<5; ++j)
                 cylinder({side*(.66f+j*.07f),.65f,-1.48f},{side*(.66f+j*.07f),.65f,-1.455f},.024f,gold);
     }
-    text(0,.65f,.092f,"OpenTaiko VR",milk);
     if (g.installation != InstallPhase::Off)
     {
         if (g.installFailed())
@@ -210,8 +317,28 @@ void Scene::draw(const Drum& g, float aspect)
     box({0,-1.24f,-.89f},{.195f,.31f,.24f},0x361d2a);
     cylinder(Head-Normal*.54f,Head-Normal*.01f,Rim,0xbb4b24,64);
     cylinder(Head-Normal*.06f,Head,Rim,0x7d331d,64);
-    cylinder(Head,Head+Normal*.001f,Rim,cyan,64);
-    cylinder(Head+Normal*.001f,Head+Normal*.002f,Skin,milk,64);
+    // A narrow ink edge and an off-centre pool of light on the drumhead.
+    // Keep the boundary between cream and cyan exactly at the strike radius.
+    constexpr unsigned ink=0x30334b;
+    cylinder(Head,Head+Normal*.001f,Rim,ink,64);
+    Point face=Head+Normal*.002f;
+    Point lit=face+Point{-.012f,0,0}+Up*.014f;
+    auto radial=[](int i) {
+        float t=6.2831853f*i/64;
+        return Point{std::cos(t),0,0}+Up*std::sin(t);
+    };
+    for (int i=0; i<64; ++i)
+    {
+        auto a=radial(i), b=radial(i+1);
+        auto ring=[&](float outer, float inner, unsigned color) {
+            quad(face+a*outer,face+b*outer,face+b*inner,face+a*inner,color);
+        };
+        ring(Rim-.005f,Skin+.005f,dot(a,Up)-a.x<-.6f ? 0x1badc9 : cyan);
+        ring(Skin+.005f,Skin,ink);
+        auto p=lit+a*(Skin-.023f), q=lit+b*(Skin-.023f);
+        quad(face+a*Skin,face+b*Skin,q,p,0xe8b985);
+        quad(lit,p,q,lit,milk);
+    }
     for (int i=0; i<48; ++i)
     {
         float t=6.2831853f*i/48;

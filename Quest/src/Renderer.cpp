@@ -3,6 +3,7 @@
 #include <android/imagedecoder.h>
 #include <memory>
 #include <cmath>
+#include <chrono>
 #include <stdexcept>
 
 namespace vr
@@ -70,7 +71,13 @@ void Renderer::init(XrInstance instance, XrSystemId system, AAssetManager* asset
         out vec4 pixel;
         void main() {
             if (atlas.x > 3.5) {
-                pixel = vec4(texture(floorMat,atlas).rgb*vec3(.42,.35,.31),1.0);
+                vec2 p = (atlas-vec2(5.5,1.5))*1.8;
+                vec2 lamp = vec2(abs(p.x)-1.16,p.y-1.3);
+                float glow = 1.0/(1.0+3.0*dot(lamp,lamp));
+                vec2 drum = (p-vec2(0,.84))*vec2(1.4,1.0);
+                float shade = smoothstep(.16,.83,dot(drum,drum));
+                vec3 light = vec3(.19,.19,.37) + glow*vec3(1.0,.48,.12);
+                pixel = vec4(texture(floorMat,atlas).rgb*light*(.38+.62*shade),1.0);
                 return;
             }
             if (atlas.x >= 1.5) {
@@ -180,7 +187,9 @@ void Renderer::makeCurrent()
 void Renderer::render(const Drum& game, const XrPosef& origin, const XrView* views,
                       XrCompositionLayerProjectionView* layers, GLuint screen, float aspect)
 {
-    scene.draw(game,aspect);
+    using Clock = std::chrono::steady_clock;
+    static const auto start = Clock::now();
+    scene.draw(game,aspect,std::chrono::duration<float>(Clock::now()-start).count());
     glBindBuffer(GL_ARRAY_BUFFER,buffer);
     glBufferData(GL_ARRAY_BUFFER,scene.vertices.size()*sizeof(Vertex),scene.vertices.data(),GL_STREAM_DRAW);
     for (int i = 0; i < 2; ++i)
