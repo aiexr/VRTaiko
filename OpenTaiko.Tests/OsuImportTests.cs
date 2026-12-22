@@ -50,6 +50,8 @@ public sealed class OsuImportTests : IDisposable, IClassFixture<OpenTaikoTests.T
 		library.tSongSearchListCreate(Songs, true);
 		Assert.Equal(2, library.listSongRoot.Count);
 		Assert.Equal(2, library.listSongRoot.Select(n => n.uniqueId.data.id).Distinct().Count());
+		Assert.All(library.listSongRoot, node => Assert.Equal("Night", node.customMetadataGScope["OsuTitle"]));
+		Assert.Equal(new[] { "Extra", "Oni" }, library.listSongRoot.Select(n => n.customMetadataGScope["OsuVersion"]).Order());
 		foreach (var node in library.listSongRoot) {
 			var score = node.score[(int)Difficulty.Oni]!;
 			Assert.Equal("Music.ogg", score.ChartInfo.strBGMFileName);
@@ -64,6 +66,15 @@ public sealed class OsuImportTests : IDisposable, IClassFixture<OpenTaikoTests.T
 			} finally { chart.DeActivate(); }
 		}
 		Assert.Equal(4, Directory.GetFiles(dir).Length);
+	}
+
+	[Fact]
+	public void QuestRecentSongsMoveToFrontOnReplayAndRespectLimit() {
+		var history = new System.Collections.Generic.Queue<string>(new[] { "a", "b", "a", "c" });
+		RecentlyPlayedSongs.Record(history, "a", 3);
+		Assert.Equal(new[] { "a", "c", "b" }, history.Reverse());
+		RecentlyPlayedSongs.Record(history, "d", 2);
+		Assert.Equal(new[] { "d", "a" }, history.Reverse());
 	}
 
 	[Fact]

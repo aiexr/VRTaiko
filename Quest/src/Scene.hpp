@@ -27,6 +27,7 @@ private:
     void cabinet();
     void cabinetView(const Drum& game, float aspect, float seconds);
     void shell(Point center, Point half, float radius, unsigned color);
+    void harbor(float seconds);
     void train(float seconds);
     void quad(Point a, Point b, Point c, Point d, unsigned color, uint8_t alpha=255);
     void text(float x, float y, float size, std::string_view line, unsigned color, float depth=-1.47f);

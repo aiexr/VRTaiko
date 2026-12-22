@@ -38,7 +38,7 @@ public class QuestPracticeTests {
 			local ui = require("harbor")
 			ui.sound = function() end
 			CONFIG = {ArcadeMode=true,HorizontalTrack=false,HitAhead=false}
-			INPUT = {KeyboardPressed=function(_,k) return k==key end,Pressed=function() return false end}
+			INPUT = {CabinetClick=function() return pixel or 0 end, KeyboardPressed=function(_,k) return k==key end,Pressed=function() return false end}
 			function press(k) key=k; update() end
 			""");
 		lua.DoFile(Path.Combine(modules, "Stages/_title/Script.lua"));
@@ -81,7 +81,7 @@ public class QuestPracticeTests {
 			local ui = require("harbor")
 			ui.load, ui.sound = function() end, function() end
 			fps = {ms=0,deltaTime=.016}
-			INPUT = {KeyboardPressed=function(_,k) return key==k end,Pressed=function() return false end}
+			INPUT = {CabinetClick=function() return pixel or 0 end, KeyboardPressed=function(_,k) return key==k end,Pressed=function() return false end}
 			function press(k)
 			    fps.ms = fps.ms + 500
 			    key = k
@@ -89,7 +89,8 @@ public class QuestPracticeTests {
 			end
 			function IsSongsEnumDone() return true end
 			function GenerateSongListSettings() return {SetMandatoryDifficultyList=function() end} end
-			local song = {IsSong=true}
+			local song = {IsSong=true,VariantCount=1}
+			function song:Variant() return self end
 			function song:GetChart(d)
 			    if d<2 then return {Level=2,AudioPath="audio"..d} end
 			end
@@ -104,7 +105,9 @@ public class QuestPracticeTests {
 			    return true
 			end
 			function RequestSongList()
-			    return {PageCount=1, GetSelectedSongNode=function() return song end,
+			    return {PageCount=1, PageIndex=0,
+			        GetFavorites=function() favorites=true; return {Count=0} end,
+			        GetRecentlyPlayed=function() recent=true; return {Count=1,[0]=song} end,
 			        GetSongNodeAtOffset=function() return song end}
 			end
 			function Exit(destination) assert(destination=="play") end
@@ -147,6 +150,21 @@ public class QuestPracticeTests {
 			assert(closed)
 			press("UpArrow")
 			press("Return")
+			assert(played)
+			function tap(x,y)
+			    pixel=1+y*1280+x
+			    press(nil)
+			    pixel=0
+			end
+			activate()
+			tap(640,64)
+			assert(favorites and not recent)
+			tap(978,64)
+			assert(recent)
+			tap(302,64)
+			played=false
+			tap(808,521)
+			tap(316,629)
 			assert(played)
 			""");
 	}

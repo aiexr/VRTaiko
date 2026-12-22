@@ -85,24 +85,44 @@ static void drumSurface()
 int main()
 {
     drumSurface();
-    for (const auto& key : deck)
+    for (int h : {0,1})
     {
         Drum cabinet;
         cabinet.menu=true;
+        cabinet.pointerAspect=16.f/9;
         Input aim;
-        aim.hands[1]={{key.x,key.y,-.25f},{},true};
+        aim.hands[h]={{0,CabinetPointer::y,-.25f},{},true};
         cabinet.update(aim,.016f);
-        assert(cabinet.deckPointers[1].key==key.key);
-        aim.trigger[1]=true;
+        assert(cabinet.screenPointers[h].pixel==1+360*1280+640);
+        aim.trigger[h]=true;
         cabinet.update(aim,.016f);
-        assert(cabinet.keys[key.key==Escape || key.key==Enter ? 2 : 3]==key.key);
+        assert(cabinet.screenClick==1+360*1280+640);
         cabinet.update(aim,.016f);
+        assert(!cabinet.screenClick);
         for (auto pulse : cabinet.keys) assert(pulse==None);
+        cabinet.resetTracking();
+        cabinet.update(aim,.016f);
+        assert(!cabinet.screenClick);
         cabinet.menu=false;
         cabinet.update({},.016f);
         cabinet.update(aim,.016f);
-        assert(cabinet.deckPointers[1].key==None);
-        for (auto pulse : cabinet.keys) assert(pulse==None);
+        assert(!cabinet.screenPointers[h].pixel && !cabinet.screenClick);
+        for (int tab=0; tab<3; ++tab)
+        {
+            float x=(tab-1)*338*CabinetPointer::halfWidth(cabinet.pointerAspect)/640;
+            aim.hands[h].grip={x,CabinetPointer::y+.516f*(1-70.f/360),-.25f};
+            int pixel=CabinetPointer::aim(aim.hands[h],cabinet.pointerAspect).pixel-1;
+            assert(std::abs(pixel%1280-(302+338*tab))<=1 && std::abs(pixel/1280-70)<=1);
+        }
+        aim.hands[h].grip={0,CabinetPointer::setupY,-.25f};
+        cabinet.menu=true;
+        aim.trigger[h]=false;
+        cabinet.update(aim,.016f);
+        aim.trigger[h]=true;
+        cabinet.update(aim,.016f);
+        assert(cabinet.pitch.editing && !cabinet.screenClick);
+        aim.hands[h].grip.x=1;
+        assert(!CabinetPointer::aim(aim.hands[h],cabinet.pointerAspect).pixel);
     }
     Stroke stroke;
     assert(stroke.update(tip(0,-.05f),0)==None);
@@ -226,23 +246,28 @@ int main()
         }
         assert(aligned==(view==View::Forward));
     }
-    // The train moves outside the play area. Geometry stays deterministic
-    // across complete loops, including the cached skyline.
+    // Motion stays beyond the play area, and both eyes see the same world.
     scene.draw(g,0,4);
     auto first=scene.vertices;
     scene.draw(g,0,5);
     assert(scene.vertices.size()==first.size());
-    bool moved=false;
+    bool train=false, water=false, birds=false;
     for (size_t i=0; i<first.size(); ++i)
     {
         Point p=first[i].position;
         Point delta=scene.vertices[i].position-p;
         if (dot(delta,delta)==0) continue;
-        assert(p.z < -4 && delta.x<0 && delta.y==0 && delta.z==0);
-        moved=true;
+        assert(p.z < -2.7f);
+        if (p.z < -4.5f && p.z > -5 && p.y> -1)
+        {
+            assert(delta.x<0 && delta.y==0 && delta.z==0);
+            train=true;
+        }
+        water |= p.y < -2;
+        birds |= p.y > 1;
     }
-    assert(moved);
-    scene.draw(g,0,20);
+    assert(train && water && birds);
+    scene.draw(g,0,4);
     for (size_t i=0; i<first.size(); ++i)
     {
         Point delta=scene.vertices[i].position-first[i].position;

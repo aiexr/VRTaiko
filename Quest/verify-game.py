@@ -81,7 +81,7 @@ with ZipFile(sys.argv[1]) as apk:
                 "System/Matsuri/Modules/Transitions/default/Script.lua",
                 "Global/HitSounds/Matsuri/dong.ogg", "Global/HitSounds/Matsuri/ka.ogg"}
     required.update(f"System/Matsuri/Graphics/{sprite}.png" for sprite in
-                    ("Gauge", "Focus", "Row", "Panel", "1_Title/Background"))
+                    ("Gauge", "Crate", "Record", "Heart", "Focus", "Row", "Panel", "1_Title/Background"))
     required.add("System/Matsuri/RussoOne-Regular.ttf")
     missing = required - index
     if missing:

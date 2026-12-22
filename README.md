@@ -18,11 +18,13 @@ Open **Library → Unknown Sources → VRTaiko**. The separate [VRTaiko Metronom
 
 ## Play a song
 
-Choose **Play** and browse with the left thumbstick. Each song plays a short preview. Move down to switch difficulties, then choose **Play** or **Practice**. Express, Rooftop and Undertow each have Easy and Normal charts.
+Choose **Play**, point either stick at a song and pull the trigger. Pick a difficulty below the cover, then choose **Play** or **Practice**. Express, Rooftop and Undertow each have Easy and Normal charts.
+
+Tap the heart to save a song to **Favorites**. **Recent** shows the last songs you played. **Library** takes you back to your folder.
 
 ![Song select with Rooftop on Normal](Quest/screenshots/song-select.png)
 
-Press **A** to select, **B** to go back or pause and **Y** to recenter. You can also point at the cabinet buttons and pull a trigger. Press **X** for [drum setup](Quest/README.md#drum-setup).
+You can also browse with the left thumbstick and select with **A**. Press **B** to go back or pause, **Y** to recenter and **X** for [drum setup](Quest/README.md#drum-setup).
 
 ## Choose a view
 
@@ -38,7 +40,7 @@ In **Toward you**, choose **Hit point** to put the target on the drum or just be
 
 **Note speed** changes how fast notes move. Press **Menu** on the left controller during play, adjust with the stick and save for this map or all maps. Choosing all maps replaces individual settings.
 
-**Practice** lets you hear a section as you adjust **Start**. Set **Playback speed** from 50% to 150% and choose **Start practice**. Restart returns to that spot. Practice scores aren’t saved.
+In **Practice**, point at the timeline and pull the trigger to hear that section. Set **Playback speed** from 50% to 150% and choose **Start practice**. Restart returns to that spot. Practice scores aren’t saved.
 
 ![Practicing Rooftop from 0:14 at 80% speed](Quest/screenshots/song-practice.png)
 

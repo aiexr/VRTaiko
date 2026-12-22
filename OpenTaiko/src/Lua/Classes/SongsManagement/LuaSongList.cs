@@ -67,6 +67,7 @@ namespace OpenTaiko {
 					}
 				});
 			}
+			if (_settings.GroupBySong) _root.GroupCharts();
 			_settings.AlterRootNodeWithRequestedNodes(_root);
 
 			_currentNode = null;
@@ -265,6 +266,23 @@ namespace OpenTaiko {
 
 		#endregion
 
+		// Resolve saved IDs against this skin's tree, including nested packs.
+		// Keep the original nodes so switching back retains the library cursor.
+		private List<LuaSongNode> Collection(IEnumerable<string> ids) {
+			var wanted = ids.ToHashSet();
+			if (wanted.Count == 0) return [];
+			var found = new Dictionary<string, LuaSongNode>();
+			foreach (var node in FindAll(n => n.IsSong, _root)) {
+				if (_settings.IsNodeExcludedAtExecution(node)) continue;
+				foreach (var id in node.ChartIds)
+					if (wanted.Contains(id)) found.TryAdd(id, node);
+			}
+			return ids.Where(found.ContainsKey).Select(id => found[id]).Distinct().ToList();
+		}
+
+		public List<LuaSongNode> GetFavorites() => Collection(OpenTaiko.Favorites.data.favorites[0]);
+		public List<LuaSongNode> GetRecentlyPlayed() => Collection(OpenTaiko.RecentlyPlayedSongs.data.recentlyplayedsongs[0].Reverse());
+
 		public LuaSongNode? GetSongByUniqueId(string id) {
 			return this.FindFirst((node) => node.UniqueId == id, _root);
 		}
@@ -351,7 +369,12 @@ namespace OpenTaiko {
 			if (_currentNode.IsFolder && !_currentNode.Opened && _currentNode.ChildrenCount > 0) {
 				_currentNode.Opened = true;
 				// BETTER: Track index of the selected node before closing the folder to go back to it directly when reopening the folder?
-				_currentNode = _currentNode.Child(0);
+				var first = _currentNode.Children.FirstOrDefault(child => !_settings.IsNodeExcludedAtExecution(child));
+				if (first == null) {
+					_currentNode.Opened = false;
+					return false;
+				}
+				_currentNode = first;
 				_currentPage = GetCurrentPage();
 				return true;
 			}

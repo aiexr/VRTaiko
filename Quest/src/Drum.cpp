@@ -75,18 +75,22 @@ Key Stroke::update(Stick stick, int hand, Point head)
     return hit;
 }
 
-CabinetPointer CabinetPointer::aim(const Controller& hand)
+float CabinetPointer::halfWidth(float aspect) { return std::min(.92f,.516f*aspect); }
+
+CabinetPointer CabinetPointer::aim(const Controller& hand, float aspect)
 {
-    if (!hand.tracked || hand.grip.z<=CabinetKey::z) return {};
+    if (!hand.tracked || aspect<=0 || hand.grip.z<=z) return {};
     Point direction=rotate(hand.aim,{0,0,-1});
     if (direction.z>=-.01f) return {};
-    Point hit=hand.grip+direction*((CabinetKey::z-hand.grip.z)/direction.z);
-    for (const auto& button : deck)
-    {
-        Point delta=hit-Point{button.x,button.y,button.z};
-        if (dot(delta,delta)<=button.radius*button.radius) return {hit,button.key};
-    }
-    return {};
+    Point badge=hand.grip+direction*((setupZ-hand.grip.z)/direction.z);
+    if (hand.grip.z>setupZ && std::abs(badge.x)<=.26f && std::abs(badge.y-setupY)<=.059f)
+        return {badge,0,true};
+    Point hit=hand.grip+direction*((z-hand.grip.z)/direction.z);
+    float w=halfWidth(aspect), h=w/aspect;
+    if (std::abs(hit.x)>w || std::abs(hit.y-y)>h) return {};
+    int col=std::clamp(int(640*(1+hit.x/w)),0,1279);
+    int row=std::clamp(int(360*(1+(y-hit.y)/h)),0,719);
+    return {hit,1+row*1280+col};
 }
 
 void Drum::resetTracking()
@@ -94,7 +98,8 @@ void Drum::resetTracking()
     input = {};
     sticks[0] = sticks[1] = {};
     pointers[0] = pointers[1] = {};
-    deckPointers[0] = deckPointers[1] = {};
+    screenPointers[0] = screenPointers[1] = {};
+    screenClick = 0;
     strokes[0] = strokes[1] = {};
     flash[0] = flash[1] = 0;
     keys = {};
@@ -108,6 +113,7 @@ void Drum::resetTracking()
 void Drum::update(Input next, float dt)
 {
     keys = {};
+    screenClick = 0;
     pulses = {};
     tick = false;
     // Latch held controls across mode changes, recenter and focus loss. A held
@@ -134,20 +140,20 @@ void Drum::update(Input next, float dt)
         if (!syncControls) move = direction;
     }
     SetupPointer click;
-    Key deckKey=None;
     for (int h=0; h<2; ++h)
     {
-        deckPointers[h] = menu && !pitch.editing && !openOrReset
-            ? CabinetPointer::aim(next.hands[h]) : CabinetPointer{};
-        if (!syncControls && !ok && !back && move==None && deckKey==None
-            && next.trigger[h] && !input.trigger[h]) deckKey=deckPointers[h].key;
+        screenPointers[h] = menu && !pitch.editing && !openOrReset
+            ? CabinetPointer::aim(next.hands[h],pointerAspect) : CabinetPointer{};
+        if (!syncControls && !ok && !back && move==None && !screenClick
+            && next.trigger[h] && !input.trigger[h])
+        {
+            screenClick=screenPointers[h].pixel;
+            if (screenPointers[h].setup) openOrReset=true;
+        }
         pointers[h] = pitch.editing ? SetupPointer::aim(next.hands[h]) : SetupPointer{};
         if (!syncControls && !openOrReset && !ok && !back && next.trigger[h] && !input.trigger[h]
             && click.action==Action::None) click=pointers[h];
     }
-    if (deckKey==Enter) ok=true;
-    else if (deckKey==Escape) back=true;
-    else if (deckKey!=None) move=deckKey;
     input = next;
     syncControls = false;
     bool consume = pitch.editing || openOrReset;
@@ -191,7 +197,7 @@ void Drum::update(Input next, float dt)
     for (int h=0; h<2; ++h)
     {
         flash[h] = std::max(0.f,flash[h]-dt);
-        if (deckKey!=None) { strokes[h]={}; continue; }
+        if (screenClick) { strokes[h]={}; continue; }
         Point head=pitch.head();
         keys[h] = strokes[h].update(sticks[h],h,head);
         if (keys[h] == None) continue;

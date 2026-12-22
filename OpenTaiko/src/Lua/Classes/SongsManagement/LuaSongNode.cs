@@ -315,6 +315,50 @@
 
 		#region [General metadata]
 
+		// Preserve each chart's own mount target, even for two maps in the same slot.
+		private List<LuaSongNode>? variants;
+		public int VariantCount => variants?.Count ?? 1;
+		public LuaSongNode Variant(int index) => variants == null ? this : variants[index];
+		public string? ChartName => _node?.customMetadataGScope.GetValueOrDefault("OsuVersion");
+		public string? SongTitle => _node?.customMetadataGScope.GetValueOrDefault("OsuTitle") ?? Title;
+
+		internal void GroupCharts() {
+			var groups = new Dictionary<(string, string?, string?, string), LuaSongNode>();
+			_children.RemoveAll(song => {
+				if (song.IsFolder) song.GroupCharts();
+				if (!song.IsSong || song.HiddenIndex != 0 || song.IsLocked) return false;
+				var score = song._GetFirstAvailableScore();
+				if (score == null || string.IsNullOrEmpty(score.ChartInfo.strBGMFileName)) return false;
+				var key = (score.FileInfo.FolderAbsolutePath, song.SongTitle,
+					score.ChartInfo.ArtistName, score.ChartInfo.strBGMFileName);
+				if (groups.TryAdd(key, song)) return false;
+				var first = groups[key];
+				first.variants ??= [first];
+				first.variants.Add(song);
+				return true;
+			});
+		}
+
+		internal IEnumerable<string> ChartIds {
+			get {
+				for (int i = 0; i < VariantCount; ++i)
+					if (Variant(i).UniqueId is { Length: > 0 } id) yield return id;
+			}
+		}
+
+		public bool IsFavorite => IsSong && ChartIds.Any(OpenTaiko.Favorites.tIsFavorite);
+
+		public bool ToggleFavorite() {
+			if (CLuaScript.BlockedInReadOnly("SongNode.ToggleFavorite") || !IsSong || !ChartIds.Any()) return false;
+			try {
+				OpenTaiko.Favorites.ToggleGroup(ChartIds);
+				return true;
+			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+				System.Diagnostics.Trace.TraceWarning($"Could not save favorites: {ex.Message}");
+				return false;
+			}
+		}
+
 		public string? UniqueId {
 			get {
 				return _node?.tGetUniqueId() ?? null;

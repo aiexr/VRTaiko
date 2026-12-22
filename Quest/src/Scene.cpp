@@ -124,6 +124,8 @@ void Scene::terrace()
             {
                 int seed=(i+17)*37+wall*23+row*11;
                 float x=i*step, d=depth+(seed%5)*.22f;
+                // Downtown wraps behind the player. Leave the bay open in front.
+                if (wall==0 || (wall==1 && x<-2) || (wall==3 && x>2)) continue;
                 float roof=row ? -.8f+.36f*(seed%7) : 1.2f+.51f*(seed%9);
                 float w=step*(.34f+.035f*(seed%5));
                 unsigned facade=row ? 0x388290 : 0x74b7b2;
@@ -166,6 +168,35 @@ void Scene::terrace()
             cylinder(bulb-Point{0,.066f,0},bulb+Point{0,.079f,0},.081f,i%2 ? 0xff7044 : 0xffdb85,10);
         }
     }
+    // The terrace overlooks the same bay as the song jackets.
+    quad({-24,-2.32f,-24},{24,-2.32f,-24},{24,-2.32f,24},{-24,-2.32f,24},0x238e9b);
+    cylinder({-18,3.9f,-17},{-18,3.9f,-16.94f},2.72f,0xfff1c4,48);
+    cylinder({-18,3.9f,-16.94f},{-18,3.9f,-16.89f},2.47f,0xff8059,48);
+    for (int row=0; row<2; ++row)
+    {
+        auto ridge=[row](float x) {
+            float y=1.4f*std::sin(x*.37f+row*1.8f)+.35f*std::sin(x*1.14f)-row*.7f;
+            return Point{x,y,-15.f+row*3.f};
+        };
+        for (int i=-24; i<24; ++i)
+        {
+            Point a=ridge(i), b=ridge(i+1);
+            quad(a,b,{b.x,-3,b.z},{a.x,-3,a.z},row ? 0x397f88 : 0x72b9b5);
+        }
+    }
+    // A striped harbor light on a breakwater beyond the train.
+    auto tower=[&](float low,float high,float radius,unsigned color) {
+        cylinder({9.3f,low,-8},{9.3f,high,-8},radius,color,16);
+    };
+    tower(-2.5f,-1.73f,1.34f,0x24546a);
+    tower(-1.73f,-1.46f,1.13f,0x39958b);
+    for (int i=0; i<5; ++i)
+        tower(-1.46f+.52f*i,-.94f+.52f*i,.48f-.036f*i,i%2 ? 0xe65b36 : 0xfff5d7);
+    tower(1.14f,1.28f,.43f,ink);
+    tower(1.28f,1.73f,.264f,0xffcc68);
+    tower(1.73f,1.84f,.366f,rail);
+    tower(1.84f,2.04f,.238f,rose);
+    tower(2.04f,2.31f,.028f,ink);
     // The line disappears into the stations before the train loops.
     for (float side : {-1.f,1.f})
     {
@@ -174,6 +205,40 @@ void Scene::terrace()
     }
     box({0,-1.03f,-4.8f},{18,.085f,.19f},ink);
     box({0,-1.01f,-4.6f},{18,.012f,.01f},rose);
+}
+
+void Scene::harbor(float seconds)
+{
+    constexpr unsigned foam=0xfff5d7;
+    // Narrow bands of wind on the water, with the sunset reflected on the left.
+    for (int i=0; i<98; ++i)
+    {
+        float z=-3.f-(i%17)*.52f;
+        float x=(i*43%83-41)*.45f+.37f*std::sin(seconds+i);
+        float w=.42f+.22f*std::sin(1.2f*seconds-i);
+        unsigned color=std::abs(x-z)<1.25f ? 0xffdf8a : 0x65d5cc;
+        quad({x-w,-2.3f,z},{x+w,-2.3f,z},{x+w*.8f,-2.3f,z+.105f},{x-w*.8f,-2.3f,z+.105f},color);
+    }
+    // A day sailer tacks across the bay. Its mast and sails share one bob.
+    Point hull{14.f*std::sin(.075f*seconds+.48f),-2.22f+.044f*std::sin(2*seconds),-9.8f};
+    auto boat=[&](float x,float y) { return hull+Point{x,y,0}; };
+    quad(boat(-.74f,0),boat(.74f,0),boat(1,.24f),boat(-1,.24f),0x173d4a);
+    cylinder(hull,boat(0,2.31f),.026f,foam,6);
+    quad(boat(.045f,.33f),boat(1,.33f),boat(.045f,2.24f),boat(.045f,2.24f),0xff6946);
+    quad(boat(-.045f,.33f),boat(-.87f,.33f),boat(-.045f,1.8f),boat(-.045f,1.8f),foam);
+    // Gulls circle beyond the lanterns, clear of the note field.
+    for (int i=0; i<4; ++i)
+    {
+        float t=.21f*seconds+i*1.58f;
+        Point body{11.3f*std::sin(t),2.67f+.6f*std::sin(2*t),-7.6f+1.1f*std::cos(t)};
+        float flap=.13f*std::sin(seconds*4.3f+i)+.12f;
+        for (float side : {-1.f,1.f})
+        {
+            Point elbow=body+Point{side*.21f,flap,0};
+            Point tip=body+Point{side*.42f,flap*1.35f-.102f,.04f};
+            quad(body,elbow,tip,elbow-Point{0,.07f,.1f},0x225563);
+        }
+    }
 }
 
 void Scene::train(float seconds)
@@ -279,11 +344,12 @@ void Scene::cabinet()
         disc(.088f,-1.46f,ink);
         disc(.065f,-1.45f,brass);
 
-        // Split control wings wrap around the drum, leaving room for the sticks.
-        shell({side*.69f,-.75f,-1.41f},{.373f,.196f,.22f},.175f,ink);
-        shell({side*.69f,-.732f,-1.19f},{.365f,.163f,.015f},.159f,coral);
-        shell({side*.69f,-.715f,-1.164f},{.351f,.142f,.014f},.137f,brass);
-        shell({side*.69f,-.715f,-1.15f},{.342f,.131f,.014f},.13f,enamel);
+        // Recessed speaker grilles below the screen.
+        shell({side*.68f,-.746f,-1.62f},{.351f,.185f,.156f},.145f,enamel);
+        shell({side*.68f,-.746f,-1.46f},{.312f,.135f,.013f},.121f,brass);
+        shell({side*.68f,-.746f,-1.44f},{.300f,.122f,.011f},.113f,ink);
+        for (int i=-3; i<=3; ++i)
+            shell({side*.68f,-.746f+i*.029f,-1.42f},{.27f-.007f*i*i,.006f,.01f},.005f,sea);
         shell({side*.69f,-1.15f,-1.72f},{.213f,.4f,.22f},.075f,enamel);
         shell({side*.69f,-1.185f,-1.48f},{.159f,.29f,.034f},.07f,ink);
         for (int j=-1; j<=1; ++j)
@@ -539,6 +605,7 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
         background.swap(vertices);
     }
     vertices=background;
+    harbor(seconds);
     train(seconds);
     constexpr unsigned cyan=0x2ee6ef, vermilion=0xf45337, gold=0xffb53a, milk=0xffedc7;
     // Poly Haven's woven mat covers 1.8 metres per repeat.
@@ -551,12 +618,14 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
     for (float side : {-1.f,1.f})
     {
         float pulse=g.flash[side<0 ? 0 : 1]*10;
+        float x=side*1.24f;
         if (pulse>0)
-        {
-            float x=side*1.24f;
             cylinder({x,.238f,-1.449f},{x,.238f,-1.444f},.064f,milk,32);
-            for (int j=0; j<5*pulse; ++j)
-                box({x,-.225f-j*.063f,-1.58f},{.077f,.013f,.002f},milk);
+        for (int j=0; j<5; ++j)
+        {
+            float swell=.5f+.5f*std::sin(seconds*1.9f+j*.8f);
+            unsigned light=j<5*pulse ? milk : shade(0x56e5ce,.42f+.55f*swell);
+            box({x,-.225f-j*.063f,-1.58f},{.077f,.011f,.002f},light);
         }
     }
     if (g.installation != InstallPhase::Off)
@@ -603,34 +672,20 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
             counter(-.35f,.376f,"SCORE",g.score,gold);
             counter(.398f,.308f,"COMBO",g.combo,cyan);
         }
-        for (const auto& b : deck)
-        {
-            bool hover=g.menu && (g.deckPointers[0].key==b.key || g.deckPointers[1].key==b.key);
-            unsigned color=b.key==Enter ? vermilion : b.key==Escape ? gold : 0x73e2df;
-            Point cap{b.x,b.y,b.z};
-            cylinder(cap-Point{0,0,.075f},cap-Point{0,0,.024f},b.radius+.012f,0x0d2029,24);
-            cylinder(cap-Point{0,0,.024f},cap,b.radius,hover ? milk : g.menu ? color : shade(color,.32f),24);
-            if (b.key==UpArrow || b.key==Down)
-            {
-                float dy=b.key==UpArrow ? .025f : -.025f;
-                Point tip{b.x,b.y+dy,b.z+.004f};
-                quad(tip,{b.x+.036f,b.y-dy,b.z+.004f},{b.x-.036f,b.y-dy,b.z+.004f},tip,0x0b222b);
-            }
-            else text(b.x,b.y,b.key==Right || b.key==Left ? .060f : .029f,b.label,0x0b222b,b.z+.004f);
-        }
         for (int h=0; h<2; ++h)
         {
-            auto pointer=g.deckPointers[h];
-            if (!g.menu || pointer.key==None) continue;
+            auto pointer=g.screenPointers[h];
+            if (!g.menu || (!pointer.pixel && !pointer.setup)) continue;
             Point p=pointer.point+Point{0,0,.009f};
-            cylinder(g.sticks[h].base,p,.003f,milk,8);
-            cylinder(p,p+Point{0,0,.003f},.012f,0x142c38,12);
+            cylinder(g.sticks[h].base,p,.0016f,milk,8);
+            cylinder(p,p+Point{0,0,.003f},.016f,0x0c2433,16);
+            cylinder(p+Point{0,0,.003f},p+Point{0,0,.005f},.011f,g.input.trigger[h] ? gold : milk,16);
         }
     }
     if (!g.pitch.editing && g.score<0)
     {
-        shell({0,.615f,-1.47f},{.26f,.059f,.01f},.056f,0x115366);
-        text(0,.615f,.043f,"X  Drum setup",milk,-1.45f);
+        shell({0,CabinetPointer::setupY,-1.47f},{.26f,.059f,.01f},.056f,0x115366);
+        text(0,CabinetPointer::setupY,.043f,"X  Drum setup",milk,-1.45f);
     }
     if (g.pitch.editing)
     {
@@ -682,11 +737,11 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
     }
     else if (aspect > 0)
     {
-        float w=std::min(.92f,.516f*aspect), h=w/aspect;
+        float w=CabinetPointer::halfWidth(aspect), h=w/aspect;
         for (int corner : {0,1,2,0,2,3})
         {
             bool right=corner==1 || corner==2, top=corner>=2;
-            vertices.push_back({{right?w:-w,(top?h:-h)-.04f,-1.48f},255,255,255,255,right?3.f:2.f,top?1.f:0.f});
+            vertices.push_back({{right?w:-w,(top?h:-h)+CabinetPointer::y,CabinetPointer::z},255,255,255,255,right?3.f:2.f,top?1.f:0.f});
         }
     }
     else

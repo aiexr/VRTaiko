@@ -297,11 +297,12 @@ public:
         renderer->createEyes(instance,system,session);
     }
 
-    int64_t presentGame(GLuint texture, float aspect, int score, int combo, bool menu, Track track)
+    int64_t presentGame(GLuint texture, float aspect, int score, int combo, int menu, Track track)
     {
         game.score=score;
         game.combo=combo;
-        game.menu=menu;
+        game.menu=menu!=0;
+        game.pointerAspect=(menu&2) ? aspect : 0;
         game.track=track;
         auto events=present(texture,aspect);
         game.track={};
@@ -320,6 +321,8 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(12));
             return 0;
         }
+        game.screenClick=0;
+        game.keys={};
         screen=texture;
         aspect=ratio;
         renderer->makeCurrent();
@@ -329,7 +332,7 @@ public:
             return game.keys[2] == Escape ? -1 : game.keys[2] == Enter ? 1 : 0;
         uint32_t result=0;
         for (int i=0; i<4; ++i) result |= uint32_t(game.keys[i]) << (8*i);
-        return result;
+        return (int64_t(game.screenClick)<<32) | result;
     }
 
     void run(android_app* app)
@@ -418,7 +421,7 @@ extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect, int s
 {
     RestoreContext restore;
     glFinish();
-    try { return app->presentGame(texture,aspect,score,combo,menu!=0,{view,notes,count,good,ok,miss}); }
+    try { return app->presentGame(texture,aspect,score,combo,menu,{view,notes,count,good,ok,miss}); }
     catch (const std::exception& e) { LOG("%s",e.what()); return -1; }
 }
 

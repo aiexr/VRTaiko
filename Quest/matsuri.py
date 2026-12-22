@@ -60,7 +60,7 @@ def art():
     for title in ('Rooftop', 'Express', 'Undertow'):
         subprocess.run(['rsvg-convert','-w','384',str(root/'art'/(title+'.svg')),
                         '-o',str(root/'covers'/(title+'.png'))], check=True)
-    for name, width in [('Festival',1280), ('Gauge',810)]:
+    for name, width in [('Festival',1280), ('Gauge',810), ('Record',384), ('Crate',480), ('Heart',96)]:
         output = graphics / ('1_Title/Background.png' if name == 'Festival' else name+'.png')
         output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['rsvg-convert','-w',str(width),str(root/'art'/(name+'.svg')),

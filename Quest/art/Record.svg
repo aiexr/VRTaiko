@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 192 192">
+  <title>Harbor Records pressing</title>
+  <circle cx="96" cy="96" r="95" fill="#071c29" stroke="#5a9b9e" stroke-width="2"/>
+  <path fill="#15374a" d="M96 96 129 11Q156 21 172 46ZM96 96 63 181Q36 171 20 146Z"/>
+  <g fill="none" stroke="#255062">
+    <circle cx="96" cy="96" r="87"/><circle cx="96" cy="96" r="82"/>
+    <circle cx="96" cy="96" r="77"/><circle cx="96" cy="96" r="71"/>
+    <circle cx="96" cy="96" r="66"/><circle cx="96" cy="96" r="61"/>
+    <circle cx="96" cy="96" r="56"/><circle cx="96" cy="96" r="46"/>
+  </g>
+  <circle cx="96" cy="96" r="37" fill="#ff7044" stroke="#fff0c9" stroke-width="3"/>
+  <path d="M65 106q15-10 31 0t31 0m-53 10q11-6 22 0t21 0" fill="none" stroke="#fff0c9" stroke-width="4"/>
+  <circle cx="96" cy="96" r="6" fill="#071c29"/>
+</svg>

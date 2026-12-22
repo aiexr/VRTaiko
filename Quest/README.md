@@ -106,7 +106,8 @@ uses OpenTaiko’s note positions and judgments to draw the track in 3D. Native 
 
 ### osu! beatmaps
 
-The game reads loose `.osu` charts in place, with one song list entry per difficulty.
+The game reads loose `.osu` charts in place. On Quest, charts in the same folder
+with matching title, artist and audio share a cover. Each difficulty keeps its own score.
 It supports osu!taiko and an experimental conversion of osu!standard. Catch and
 mania maps are skipped. The level uses Overall Difficulty as an estimate.
 
@@ -134,7 +135,8 @@ confirm visible rendering or responsive controls.
   displays the full OpenTaiko game rather than a blank or frozen screen.
 - [ ] **Playable menu:** Reach a readable game menu. Move the selection with
   the left thumbstick, open an item with A and return with B. Confirm each
-  action produces the expected visible change.
+  action produces the expected visible change. With each hand, point at
+  Library, Favorites and Recent. Holding the trigger should select only once.
 - [ ] **Standby and resume:** Leave the menu open, put the headset into standby,
   then wake it and return to the host. Check that the display updates, Y
   recenters the cabinet and the menu controls still respond.

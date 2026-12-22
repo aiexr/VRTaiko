@@ -4,6 +4,9 @@ namespace OpenTaiko {
 	internal class LuaSongListSettings {
 		// Settings class used to customize which songs to include in the given song lists
 
+		// Keep separate chart files selectable under a single jacket.
+		public bool GroupBySong = false;
+
 		// Add a global random box within the root list
 		public bool AppendMainRandomBox = true;
 

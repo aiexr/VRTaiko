@@ -43,23 +43,16 @@ struct Input
     bool speed=false;
 };
 
-// Six illuminated keys on the two halves of the control deck.
-struct CabinetKey
-{
-    float x;
-    Key key;
-    const char* label;
-    static constexpr float y=-.715f, z=-1.08f, radius=.076f;
-};
-inline constexpr CabinetKey deck[]={
-    {-.88f,Escape,"BACK"}, {-.69f,UpArrow,"UP"}, {-.50f,Down,"DOWN"},
-    {.50f,Left,"-"}, {.69f,Right,"+"}, {.88f,Enter,"OK"}
-};
+// The host texture and the controller rays use the same screen plane.
 struct CabinetPointer
 {
+    static constexpr float y=-.04f, z=-1.48f;
+    static constexpr float setupY=.615f, setupZ=-1.445f;
+    static float halfWidth(float aspect);
     Point point;
-    Key key=None;
-    static CabinetPointer aim(const Controller& hand);
+    int pixel=0; // One-based, in the skin's 1280 x 720 coordinate space.
+    bool setup=false;
+    static CabinetPointer aim(const Controller& hand, float aspect);
 };
 
 enum class Action { None, Select, Less, More, Save, Cancel, Reset };
@@ -129,7 +122,9 @@ struct Drum
     Input input;
     Stick sticks[2];
     SetupPointer pointers[2];
-    CabinetPointer deckPointers[2];
+    CabinetPointer screenPointers[2];
+    float pointerAspect=0;
+    int screenClick=0;
     Track track;
     int score=-1, combo=0;
     bool menu=false;

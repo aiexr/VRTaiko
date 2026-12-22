@@ -9,6 +9,16 @@ namespace OpenTaiko {
 		// no keys or mouse while a transition reveals the stage (CPad blocks the pad)
 		private static bool Blocked => CStageTransition.BlocksInput;
 
+		// Only show the Quest pointer while the active stage accepts screen input.
+		internal static bool PointerEnabled;
+		internal static int PointerClick;
+		public int CabinetClick() {
+			PointerEnabled = !Blocked;
+			int pixel = PointerClick;
+			PointerClick = 0;
+			return Blocked ? 0 : pixel;
+		}
+
 		// General inputs
 		public bool Pressed(string input)
 			=> Enum.TryParse<EKeyConfigPad>(input, true, out var pad)

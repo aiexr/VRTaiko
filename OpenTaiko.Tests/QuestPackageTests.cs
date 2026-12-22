@@ -11,9 +11,38 @@ namespace OpenTaiko.Tests;
 [Collection("tja")]
 public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture> {
 	private sealed class PackageFactAttribute : FactAttribute {
-		public PackageFactAttribute() {
+		public PackageFactAttribute(bool upgrade = false) {
 			if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUEST_APK")))
 				Skip = "Set QUEST_APK to the full-game APK to exercise the first-run installer.";
+			if (upgrade && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUEST_PREVIOUS_APK")))
+				Skip = "Set QUEST_PREVIOUS_APK to the 0.7.2 APK to check the skin upgrade.";
+		}
+	}
+
+	[PackageFact(upgrade: true)]
+	public void UpgradeOnlyRefreshesUneditedFactoryMenus() {
+		using var old = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_PREVIOUS_APK")!);
+		using var apk = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_APK")!);
+		string root = Directory.CreateTempSubdirectory("quest-update-").FullName;
+		try {
+			foreach (var module in new[] { "Stages/_title", "Stages/songs", "ROActivities/config_ui" }) {
+				var path = $"System/Matsuri/Modules/{module}/Script.lua";
+				var file = Path.Combine(root, path);
+				Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+				old.GetEntry("assets/" + path)!.ExtractToFile(file);
+				var original = File.ReadAllText(file);
+				void Upgrade() => QuestAssets.Extract(root, [path], name => apk.GetEntry("assets/" + name)!.Open());
+				Upgrade();
+				using var reader = new StreamReader(apk.GetEntry("assets/" + path)!.Open());
+				var current = reader.ReadToEnd();
+				Assert.NotEqual(original, current);
+				Assert.Equal(current, File.ReadAllText(file));
+				File.WriteAllText(file, original + "\n-- customized");
+				Upgrade();
+				Assert.Equal(original + "\n-- customized", File.ReadAllText(file));
+			}
+		} finally {
+			Directory.Delete(root, recursive: true);
 		}
 	}
 

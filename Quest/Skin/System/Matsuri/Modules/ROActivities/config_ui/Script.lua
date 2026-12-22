@@ -26,12 +26,21 @@ end
 function update()
     if ui.cancel() then return "exit" end
     selected = ui.move(selected, ui.axis(false), #rows)
+    local pixel = INPUT:CabinetClick()-1
+    local clicked = false
+    local x,y = pixel%1280,math.floor(pixel/1280)
+    if pixel >= 0 and math.abs(x-400) <= 315 then
+        if math.abs(y-652) < 34 and x < 290 then return "exit" end
+        local i = math.floor((y-76)/74+.5)
+        if rows[i] then selected, clicked = i, true end
+    end
     if not rows[selected] then return end
     local opt = rows[selected].option
     if opt.Kind == "Action" then
-        if ui.confirm() then ui.sound("Decide"); opt:Activate() end
+        if clicked or ui.confirm() then ui.sound("Decide"); opt:Activate() end
     else
         local delta = ui.axis(true)
+        if clicked and x >= 490 then delta = x < 581 and -1 or 1 end
         if delta ~= 0 then opt:Add(delta); ui.sound("Move") end
     end
 end

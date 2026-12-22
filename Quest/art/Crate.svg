@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="400" viewBox="0 0 240 200">
+  <title>Seaside record folder</title>
+  <path fill="#ffc455" d="M7 181V18Q7 8 17 8H89L108 27H219Q231 27 231 39V181Z"/>
+  <path fill="#cb6537" d="M7 39H231V181H7Z"/>
+  <path fill="#fef0cc" d="M17 59V35L213 18L224 159L30 171Z"/>
+  <path fill="#21859a" d="M16 48L222 38L228 173H20Z"/>
+  <path fill="#ff6b42" d="M1 59Q1 51 9 51H231Q239 51 239 59L231 180Q230 192 219 192H20Q9 192 8 180Z"/>
+  <path fill="#ffc455" d="M1 59Q1 51 9 51H231Q239 51 239 59L231 171Q230 182 219 182H20Q9 182 8 171Z"/>
+  <path fill="#fff0cc" d="M2 61V58Q2 51 10 51H230Q238 51 238 58V61Z"/>
+  <circle cx="120" cy="116" r="43" fill="#fff0cc"/>
+  <circle cx="120" cy="112" r="28" fill="#fa613a"/>
+  <path d="M73 115q23-13 47 0t47 0v18q-23 13-47 0t-47 0Z" fill="#0a4252" stroke="#ffc455" stroke-width="5"/>
+  <path d="M85 143q17-9 35 0t35 0" stroke="#138794" stroke-width="8" fill="none"/>
+</svg>

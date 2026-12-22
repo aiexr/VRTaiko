@@ -100,6 +100,8 @@ internal class CTci {
 			string title = map.Title.Length > 0 ? map.Title : map.TitleUnicode;
 			if (title.Length == 0) title = Path.GetFileNameWithoutExtension(FilePath);
 			TITLE = ParseLocalized(map.Version.Length == 0 ? title : $"{title} [{map.Version}]");
+			CUSTOM_COMMANDS["OsuTitle"] = title;
+			CUSTOM_COMMANDS["OsuVersion"] = map.Version;
 			ARTIST = map.Artist.Length > 0 ? map.Artist : map.ArtistUnicode;
 			SUBTITLE = ParseLocalized(ARTIST);
 			MAKER = map.Creator;

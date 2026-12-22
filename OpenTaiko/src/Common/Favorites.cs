@@ -10,13 +10,20 @@ internal class Favorites {
 
 	#region [Auxiliary methods]
 
-	public void tToggleFavorite(string chartID) {
-		if (tIsFavorite(chartID))
-			data.favorites[0].Remove(chartID);
-		else
-			data.favorites[0].Add(chartID);
+	public void tToggleFavorite(string chartID) => ToggleGroup([chartID]);
 
-		tSaveFile();
+	internal void ToggleGroup(IEnumerable<string> ids) {
+		var original = data.favorites[0];
+		var updated = new HashSet<string>(original);
+		if (updated.Overlaps(ids)) updated.ExceptWith(ids);
+		else updated.Add(ids.First());
+		data.favorites[0] = updated;
+		try {
+			tSaveFile();
+		} catch {
+			data.favorites[0] = original;
+			throw;
+		}
 	}
 
 	public bool tIsFavorite(string chartID) {
@@ -35,7 +42,8 @@ internal class Favorites {
 	#region [private]
 
 	private void tSaveFile() {
-		ConfigManager.SaveConfig(data, "Favorite.json");
+		ConfigManager.SaveConfig(data, "Favorite.json.tmp");
+		File.Move("Favorite.json.tmp", "Favorite.json", true);
 	}
 
 	private void tLoadFile() {

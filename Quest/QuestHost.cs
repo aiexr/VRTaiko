@@ -57,14 +57,21 @@ internal sealed class QuestHost : IDisposable {
 		var config = global::OpenTaiko.OpenTaiko.ConfigIni;
 		int view = !playing || config.ArcadeMode ? 0 : config.HorizontalTrack ? 2 : config.HitAhead ? 3 : 1;
 		int count = view != 0 && global::OpenTaiko.OpenTaiko.TJA is { } chart ? LaneNote.Capture(chart, notes) : 0;
+		// Bit 0 selects menu input. Bit 1 enables direct picking for opted-in stages.
+		int menu = !playing || play!.bPAUSE ? 1 : 0;
+		if (!playing && LuaInputFunc.PointerEnabled) menu |= 2;
 		long pulses = quest_frame(_app, texture, aspect,
 			playing ? play!.CChartScore[0].nScore : -1,
 			playing ? play!.actCombo.nCurrentCombo[0] : 0,
-			!playing || play!.bPAUSE ? 1 : 0, view, notes, count,
+			menu, view, notes, count,
 			playing ? play!.nHitCount_ExclAuto.Perfect : 0,
 			playing ? play!.nHitCount_ExclAuto.Great : 0,
 			playing ? play!.nHitCount_ExclAuto.Miss : 0);
 		if (pulses < 0) return false;
+		// High word carries a single trigger edge, low word holds four USB keys.
+		LuaInputFunc.PointerEnabled = false;
+		LuaInputFunc.PointerClick = (int)(pulses >> 32);
+		pulses &= uint.MaxValue;
 		// Both drumsticks and two menu actions can all land in one frame.
 		for (; pulses != 0; pulses >>= 8) {
 			long usage = pulses & 0xff;

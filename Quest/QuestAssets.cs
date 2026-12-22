@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Threading;
 
 namespace OpenTaiko.Android;
@@ -8,6 +9,19 @@ namespace OpenTaiko.Android;
 internal static class QuestAssets {
 	internal const string JournalName = ".quest-extracting";
 	private const string SaveTemplate = "__init__/Saves.db3";
+
+	// Update only unmodified factory scripts shipped through 0.7.2.
+	private static bool IsStockScript(string rel, string path) {
+		var hash = rel switch {
+			"System/Matsuri/Modules/Stages/songs/Script.lua" => "3216BA54B63C105BCC6B917431ED713FCE0A36D5CE6B77C07E33A80A36D29979",
+			"System/Matsuri/Modules/Stages/_title/Script.lua" => "1D3E0E3B19EDBA1A1177B265C5AC35B781B1D6524BE3A2CCDD700919F7400A38",
+			"System/Matsuri/Modules/ROActivities/config_ui/Script.lua" => "D8A6F565FA37063B77A9952D73962CE9C3AFD190CC4A074C57E7E911B83AC697",
+			_ => null
+		};
+		if (hash == null) return false;
+		using var input = File.OpenRead(path);
+		return Convert.ToHexString(SHA256.HashData(input)) == hash;
+	}
 
 	// A single writer extracts the index in order. Record the path before creating a
 	// file: a process kill bypasses catch/finally, and renaming on Android's external
@@ -42,12 +56,13 @@ internal static class QuestAssets {
 			const string init = "__init__/";
 			string dst = Path.Combine(root, rel.StartsWith(init, StringComparison.Ordinal) ? ".init/" + rel[init.Length..] : rel);
 			bool exists = File.Exists(dst);
+			bool upgrade = exists && IsStockScript(rel, dst);
 			// A shorter script, even an exact prefix, can be a deliberate edit. Without
 			// a pending write, repair only empty files that cannot serve as boot data.
-			if (exists && !resume && ((rel != SaveTemplate && CoreSkinName(rel, out _).IsEmpty) || new FileInfo(dst).Length != 0)) return;
+			if (exists && !resume && !upgrade && ((rel != SaveTemplate && CoreSkinName(rel, out _).IsEmpty) || new FileInfo(dst).Length != 0)) return;
 			try {
 				using var source = open(rel);
-				if (exists && resume && !MatchesPrefix(dst, source, buffer, stop))
+				if (exists && resume && !upgrade && !MatchesPrefix(dst, source, buffer, stop))
 					throw new InvalidDataException($"Interrupted asset {rel} differs from this APK. Back up the file and move it out of the game folder, then reopen VRTaiko to extract a fresh copy.");
 				int count = source.Read(buffer, 0, buffer.Length);
 				if (!exists) Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
@@ -57,7 +72,7 @@ internal static class QuestAssets {
 					writer.Flush();
 				}
 				if (!exists || count != 0) {
-					using var output = new FileStream(dst, exists ? FileMode.Append : FileMode.CreateNew, FileAccess.Write);
+					using var output = new FileStream(dst, upgrade ? FileMode.Create : exists ? FileMode.Append : FileMode.CreateNew, FileAccess.Write);
 					output.Write(buffer, 0, count);
 					Copy(source, output, buffer, stop);
 				}
