@@ -1116,6 +1116,12 @@ internal class CSkin : IDisposable {
 		_fontKerning = true;
 		_fontPalt = false;
 		this.tLoadFromString(str);
+		// Existing skin configs survive APK updates. Use the bundled Noto Sans JP
+		// for missing title glyphs before relying on the headset's system fonts.
+		if (_fontFallbacksMain.Count == 0) {
+			string fallback = OpenTaiko.ResolveAssetPath(System.IO.Path.Combine(OpenTaiko.strEXEFolder, "Lang", "font.ttf"));
+			if (File.Exists(fallback)) _fontFallbacksMain.Add(fallback);
+		}
 		CFontRenderer.SetFallbackFonts(CFontRenderer.FallbackList.Main, _fontFallbacksMain);
 		CFontRenderer.SetFallbackFonts(CFontRenderer.FallbackList.Sub, _fontFallbacksSub ?? _fontFallbacksMain);
 		CFontRenderer.SetShapingFeatures(_fontKerning, _fontPalt);

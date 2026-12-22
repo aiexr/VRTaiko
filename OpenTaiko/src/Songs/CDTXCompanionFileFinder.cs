@@ -4,15 +4,46 @@ using System.Text;
 namespace OpenTaiko;
 
 internal static class CDTXCompanionFileFinder {
+	// Libraries copied from Windows can contain backslashes and differently
+	// cased filenames. Keep the fast exact match and never guess between twins.
+	internal static string? FindRelativeFile(string directory, string name) {
+		if (string.IsNullOrEmpty(name)) return null;
+		if (File.Exists(Path.Combine(directory, name))) return name;
+		string local = name.Replace('\\', Path.DirectorySeparatorChar);
+		string[] parts = local.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+		if (Path.IsPathRooted(local) || parts.Contains("..")) return null;
+		if (local != name && File.Exists(Path.Combine(directory, local))) return local;
+
+		string current = directory;
+		foreach (string part in parts) {
+			if (part == ".") continue;
+			string exact = Path.Combine(current, part);
+			if (parts.Length > 1 && (Directory.Exists(exact) || File.Exists(exact))) {
+				current = exact;
+				continue;
+			}
+			string target = part.Normalize();
+			try {
+				var matches = Directory.EnumerateFileSystemEntries(current)
+					.Where(p => Path.GetFileName(p).Normalize().Equals(target, StringComparison.OrdinalIgnoreCase))
+					.Take(2).ToArray();
+				if (matches.Length != 1) return null;
+				current = matches[0];
+			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+				return null;
+			}
+		}
+		return File.Exists(current) ? Path.GetRelativePath(directory, current) : null;
+	}
+
 	internal static string FindFileName(
 		string directory,
 		string mainFileName,
 		string expectedCompanionFileName) {
-		var expectedCompanionPath = Path.Combine(directory, expectedCompanionFileName);
+		if (FindRelativeFile(directory, expectedCompanionFileName) is { } match)
+			return match;
 
-		if (File.Exists(expectedCompanionPath)) {
-			return expectedCompanionFileName;
-		}
+		var expectedCompanionPath = Path.Combine(directory, expectedCompanionFileName);
 
 		// If we could not find the file by its exact provided name, in
 		// the vast majority of cases it has been mangled during zip

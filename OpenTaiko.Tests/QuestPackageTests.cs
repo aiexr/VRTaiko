@@ -31,6 +31,9 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 				QuestAssets.InstallSongs(root, songs, (_, _) => { }, default);
 			});
 			QuestStartup.PrepareData(root, "apk", () => index, _ => Assert.Fail("Unexpected reinstall"));
+			using var fallback = SkiaSharp.SKTypeface.FromFile(Path.Combine(root, "Lang", "font.ttf"));
+			Assert.NotNull(fallback);
+			foreach (char glyph in "海辺のリズム・夏祭りー！") Assert.True(fallback.ContainsGlyph(glyph), $"Missing glyph {glyph}");
 			Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 			foreach (var (title, difficulty, don, ka) in new[] {
 				("Rooftop", Difficulty.Easy, 25, 18), ("Rooftop", Difficulty.Normal, 42, 32),

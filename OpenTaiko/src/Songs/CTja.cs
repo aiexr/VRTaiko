@@ -1110,7 +1110,8 @@ internal class CTja : CActivity {
 		this.strFolderPath = Path.GetDirectoryName(this.strFullPath) + Path.DirectorySeparatorChar;
 
 		// Unique ID parsing/generation
-		this.uniqueID = new CSongUniqueID(this.strFolderPath + @$"{Path.DirectorySeparatorChar}uniqueID.json");
+		string idFile = CDTXCompanionFileFinder.FindRelativeFile(this.strFolderPath, "uniqueID.json") ?? "uniqueID.json";
+		this.uniqueID = new CSongUniqueID(Path.Combine(this.strFolderPath, idFile));
 
 		try {
 			this.nPlayerSide = nPlayerSide;
@@ -1146,6 +1147,10 @@ internal class CTja : CActivity {
 			this.nCurrentCourse = ECourse.eNormal;
 			#endregion
 			this.tInput_V4(strAllInputString, Difficulty);
+			// Some Japanese packs supply TITLEJA alone. Keep explicit localizations first.
+			if (string.IsNullOrWhiteSpace(TITLE.Strings.GetValueOrDefault("default")) &&
+				TITLE.Strings.TryGetValue("ja", out string? japanese))
+				TITLE.SetString("default", japanese);
 
 			#endregion
 			this.nInfiniteWAV = null;
@@ -3850,7 +3855,7 @@ internal class CTja : CActivity {
 			string _lang = strCommandName.Substring(8).ToLowerInvariant();
 			this.SUBTITLE.SetString(_lang, strCommandParam);
 		} else if (strCommandName.Equals("PREIMAGE")) {
-			this.PREIMAGE = strCommandParam;
+			this.PREIMAGE = CDTXCompanionFileFinder.FindRelativeFile(this.strFolderPath, strCommandParam) ?? strCommandParam;
 		} else if (strCommandName.Equals("BPM")) {
 			if (strCommandParam.IndexOf(",") != -1)
 				strCommandParam = strCommandParam.Replace(',', '.');

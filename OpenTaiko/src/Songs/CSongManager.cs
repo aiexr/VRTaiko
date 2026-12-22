@@ -164,9 +164,7 @@ internal class CSongManager {
 					loop.Stop();
 					return;
 				}
-				string hash = TjaHash(p);
-				// Create song nodes except for the charts already in the cache.
-				dict[p] = (hash, listSongsDB.ContainsKey(p + hash) ? null : ParseUnparentedSongNode(p));
+				dict[p] = ReadTja(p);
 			} catch {
 			} finally {
 				thread.Priority = priority;
@@ -177,12 +175,22 @@ internal class CSongManager {
 		if (this.bIsCanceled) throw new OperationCanceledException();
 	}
 
-	// Parses a chart file into an unparented song node, without retaining the CTja object.
-	private CSongListNode? ParseUnparentedSongNode(string filePath) {
-		CTja dtx = new CTja(filePath);
-		CSongListNode? node = CreateUnparentedSongNode(dtx, filePath);
-		dtx.DeActivate();
-		return node;
+	// Only parse uncached charts. An empty hash marks an unreadable file.
+	private (string hash, CSongListNode? node) ReadTja(string filePath) {
+		CTja? dtx = null;
+		try {
+			string hash = TjaHash(filePath);
+			if (listSongsDB.ContainsKey(filePath + hash)) return (hash, null);
+			dtx = new CTja(filePath);
+			return (hash, CreateUnparentedSongNode(dtx, filePath));
+		} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException) {
+			// A partial transfer (including a broken uniqueID.json) must not
+			// stop discovery of the remaining songs or replace an existing ID.
+			Trace.TraceWarning($"Skipped chart {filePath}: {ex.Message}");
+			return ("", null);
+		} finally {
+			dtx?.DeActivate();
+		}
 	}
 
 	/// <summary>
@@ -337,12 +345,9 @@ internal class CSongManager {
 					string filePath = strBaseFolder + fileinfo.Name;
 
 					// Use the pre-parse result if possible.
-					string hash; CSongListNode? preNode;
-					if (_preparsed != null && _preparsed.TryGetValue(fileinfo.FullName, out var pp)) {
-						hash = pp.hash; preNode = pp.node;
-					} else {
-						hash = TjaHash(filePath); preNode = null;
-					}
+					var (hash, preNode) = _preparsed != null && _preparsed.TryGetValue(fileinfo.FullName, out var pp)
+						? pp : ReadTja(filePath);
+					if (hash.Length == 0) continue;
 
 					if (listSongsDB.TryGetValue(filePath + hash, out CSongListNode? value)) {
 						this.nSearchScoreCount++;
@@ -389,7 +394,7 @@ internal class CSongManager {
 
 						this.nSearchSongNodeCount++;
 					} else {
-						CSongListNode? cSongListNode = preNode ?? ParseUnparentedSongNode(filePath);
+						CSongListNode? cSongListNode = preNode;
 
 						if (cSongListNode != null) {
 							ApplySongNodeParent(cSongListNode, nodeParent, filePath);
@@ -468,8 +473,8 @@ internal class CSongManager {
 
 			#region [ a.box.def を含むフォルダの場合  ]
 			//-----------------------------
-			if (File.Exists(infoDir.FullName + @$"{Path.DirectorySeparatorChar}box.def")) {
-				CBoxDef boxdef = new CBoxDef(infoDir.FullName + @$"{Path.DirectorySeparatorChar}box.def");
+			if (CDTXCompanionFileFinder.FindRelativeFile(infoDir.FullName, "box.def") is { } boxName) {
+				CBoxDef boxdef = new CBoxDef(Path.Combine(infoDir.FullName, boxName));
 				CSongListNode cSongListNode = new CSongListNode();
 
 				ApplyParentSettings(cSongListNode, nodeParent);

@@ -1,7 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Drawing;
-using System.Text;
 using System.Text.RegularExpressions;
+using FDK;
 
 namespace OpenTaiko;
 
@@ -57,7 +57,8 @@ internal class CBoxDef {
 		new Regex(@"^[ \t]*(#[A-Z0-9]+)(?::\s?|\s)(.+?)?$", RegexOptions.Compiled);
 
 	public void tLoad(string boxdefFileName) {
-		StreamReader reader = new StreamReader(boxdefFileName, Encoding.GetEncoding(OpenTaiko.sEncType));
+		// Match chart detection for both Shift-JIS and UTF-8 packs without a BOM.
+		using var reader = new StringReader(CJudgeTextEncoding.ReadTextFile(boxdefFileName) ?? "");
 		string? str = null;
 		while ((str = reader.ReadLine()) != null) {
 			if (str.Length != 0) {
@@ -115,7 +116,8 @@ internal class CBoxDef {
 							} else if (key == "#SCENEPRESET") {
 								this.ScenePreset = value;
 							} else if (key == "#DEFAULTPREIMAGE") {
-								this.DefaultPreimage = Path.Combine(Directory.GetParent(boxdefFileName)!.FullName, value);
+								string folder = Directory.GetParent(boxdefFileName)!.FullName;
+								this.DefaultPreimage = Path.Combine(folder, CDTXCompanionFileFinder.FindRelativeFile(folder, value) ?? value);
 							} else if (key == "#COMPAT") {
 								this.Compat = CTja.strConvertTjaCompat(value);
 								IsChangedCompat = true;
@@ -139,6 +141,5 @@ internal class CBoxDef {
 				}
 			}
 		}
-		reader.Close();
 	}
 }

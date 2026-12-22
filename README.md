@@ -46,8 +46,12 @@ In **Toward you**, choose **Hit point** to put the target on the drum or just be
 
 ## Add songs
 
-In **Settings**, choose **Import .osz** or **Import osu! folder**. Quest copies the charts and audio. For [osu!(lazer)](https://osu.ppy.sh/wiki/en/Client/Release_stream/Lazer/File_storage), export beatmaps as `.osz` first.
+**OpenTaiko** — Copy your entire `Songs` folder over USB into `Android/data/dev.opentaiko.quest/files/Songs/` on the headset. A nested `Songs/Songs/` is fine. Keep each `.tja` chart with its audio, cover and `uniqueID.json`.
 
-Over USB, drop `.osz` files into `Android/data/dev.opentaiko.quest/files/Songs/` or copy folders containing `.osu` or `.tja` charts and their audio. Choose **Reload songs** or reopen the game.
+Song Select reads Japanese titles in UTF-8 and Shift-JIS. It shows folders marked with `box.def` and lists other songs directly. Press **A** to open a folder and **B** to go back.
+
+**osu!** — In **Settings**, choose **Import .osz** or **Import osu! folder**. You can also copy `.osz` files or folders containing `.osu` charts and audio into the headset’s `Songs/` folder. For [osu!(lazer)](https://osu.ppy.sh/wiki/en/Client/Release_stream/Lazer/File_storage), export beatmaps as `.osz` first.
+
+After a USB transfer, reopen the game or choose **Settings → Reload songs**.
 
 [Import limits and desktop drag and drop](Quest/README.md#osu-beatmaps) · [MIT license](LICENSE) · [Credits and redistribution notes](THIRD_PARTY_NOTICES.md)
