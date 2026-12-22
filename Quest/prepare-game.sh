@@ -29,13 +29,14 @@ fetch() {
 }
 bass() {
     fetch "https://www.un4seen.com/files/$1${2}24-android.zip" "$3"
-    unzip -jn "$tmp/package.zip" "libs/arm64-v8a/lib$2.so" -d "$lib"
+    if [[ -e "$lib/lib$2.so" ]]; then
+        unzip -p "$tmp/package.zip" "libs/arm64-v8a/lib$2.so" | cmp - "$lib/lib$2.so"
+    else
+        unzip -jn "$tmp/package.zip" "libs/arm64-v8a/lib$2.so" -d "$lib"
+    fi
     unzip -jo "$tmp/package.zip" "$2.txt" -d Quest/build/game-licenses
 }
 bass '' bass 236c9017728a910dfe74e79d36d98ad6784f3558c21e8812cfcbafe9bd0fef41
 bass '' bassmix 7bf01ac63c7fbf7d9865ddc7e4ddfb11fa324179bb7baebdf0bdb9ba87410b5c
 bass z/0/ bass_fx aad7395619fe8d5683cf0cd2069aef1f3a0913f579d89892fd6bfa6168ac0180
-fetch https://repo.maven.apache.org/maven2/org/bytedeco/ffmpeg/5.1.2-1.5.8/ffmpeg-5.1.2-1.5.8-android-arm64.jar \
-    45c5d3d71556d19d440d3a98a3d3f6410a6c52f5ffe344dc2f99bf53ac67c986
-unzip -jn "$tmp/package.zip" '*/libavcodec.so' '*/libavformat.so' '*/libavutil.so' \
-    '*/libswscale.so' '*/libswresample.so' -d "$lib"
+bash Quest/build-ffmpeg.sh

@@ -3,8 +3,8 @@
 set -euo pipefail
 practice=false
 if [[ ${1:-} == --practice ]]; then practice=true; shift; fi
-if (( $# > 1 )) || [[ "$practice" == false && ${1:---debug} != --debug ]]; then
-    echo "Usage: $0 [--debug] | --practice [--debug|--release]" >&2
+if (( $# > 1 )); then
+    echo "Usage: $0 [--practice] [--debug|--release]" >&2
     exit 1
 fi
 mode=${1:---debug}
@@ -15,7 +15,7 @@ case "$mode" in
         [[ "$QUEST_KEYSTORE" = /* && -f "$QUEST_KEYSTORE" && "$QUEST_KEY_ALIAS" != androiddebugkey ]] ||
             { echo "Expected a release keystore and non-debug alias" >&2; exit 1; }
         output=OpenTaiko-Practice-release.apk ;;
-    *) echo "Usage: $0 --practice [--debug|--release]" >&2; exit 1 ;;
+    *) echo "Expected --debug or --release" >&2; exit 1 ;;
 esac
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
@@ -60,9 +60,12 @@ for name in NOTICE NOTICE.toolchain; do
 done
 if [[ "$practice" == false ]]; then
     skin="Skin/System/Matsuri"
+    [[ -s build/FFmpeg-source.zip ]] || { echo "Run Quest/prepare-game.sh first." >&2; exit 1; }
+    cmp build-ffmpeg.sh build/ffmpeg/build-ffmpeg.sh
+    (cd build/ffmpeg && shasum -a 256 -c SHA256SUMS)
     for file in "$skin/SkinConfig.ini" "$skin"/Modules/Stages/{_boot,_title}/Script.lua \
         ../OpenTaiko/Lang/en/lang.json ../OpenTaiko/Databases/SongUnlockables.db3 \
-        ../OpenTaiko.Android/jniLibs/arm64-v8a/lib{bass,bass_fx,bassmix,avcodec,avformat,avutil,swresample,swscale}.so \
+        ../OpenTaiko.Android/jniLibs/arm64-v8a/lib{bass,bass_fx,bassmix}.so \
         build/game-licenses/{bass,bassmix,bass_fx}.txt; do
         [[ -s "$file" ]] || { echo "Missing $file. Run Quest/prepare-game.sh first." >&2; exit 1; }
     done
@@ -75,19 +78,45 @@ if [[ "$practice" == false ]]; then
         JAVA_HOME=$(/usr/libexec/java_home)
     fi
     : "${JAVA_HOME:?Set JAVA_HOME to the JDK directory}"
-    dotnet build "$host/OpenTaiko.Android.csproj" -c Debug -r android-arm64 \
+    config=Debug
+    extra=(-p:AndroidUseAssemblyStore=false)
+    if [[ "$mode" == --release ]]; then
+        config=Release
+        extra=(-p:Optimize=false -p:DebugSymbols=false -p:DebugType=None -p:AndroidUseAssemblyStore=false)
+    fi
+    dotnet build "$host/OpenTaiko.Android.csproj" -c "$config" -r android-arm64 "${extra[@]}" \
         -p:Quest=true -p:UseVendoredFFmpeg=true -p:AndroidSdkDirectory="$sdk" \
         "-p:JavaSdkDirectory=$JAVA_HOME"
-    apk="$host/bin/Debug/net10.0-android/android-arm64/dev.opentaiko.quest-Signed.apk"
-    "$tools/apksigner" verify --verbose "$apk"
+    base="$host/bin/$config/net10.0-android/android-arm64/dev.opentaiko.quest"
+    apk="$base-Signed.apk"
+    output=OpenTaiko-VR.apk
+    if [[ "$mode" == --release ]]; then
+        output=OpenTaiko-VR-release.apk
+        apk="$stage/signed.apk"
+        "$tools/zipalign" -f -P 16 4 "$base.apk" "$stage/aligned.apk"
+        "$tools/apksigner" sign --ks "$QUEST_KEYSTORE" --ks-key-alias "$QUEST_KEY_ALIAS" --out "$apk" "$stage/aligned.apk"
+        "$tools/zipalign" -c -P 16 4 "$apk"
+    fi
+    "$tools/apksigner" verify --verbose --print-certs "$apk" > "$stage/certificate"
     "$tools/zipalign" -c 4 "$apk"
     "$tools/aapt2" dump badging "$apk" > "$stage/badging"
     grep -q "^package: name='dev.opentaiko.quest'" "$stage/badging"
     grep -q "^launchable-activity: .*label='VRTaiko'" "$stage/badging"
+    if [[ "$mode" == --release ]]; then
+        if grep -qi 'CN=Android Debug' "$stage/certificate" || grep -q 'application-debuggable' "$stage/badging"; then
+            echo "Refusing a debug certificate or debuggable manifest" >&2
+            exit 1
+        fi
+        if grep -Eq "uses-permission: name='android.permission.(INTERNET|BLUETOOTH|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|ACCESS_NETWORK_STATE)'" "$stage/badging"; then
+            echo "Unexpected network, Bluetooth or storage permission" >&2
+            exit 1
+        fi
+        grep 'certificate SHA-256 digest' "$stage/certificate"
+    fi
     python3 verify-game.py "$apk" "$assets"
-    cp "$apk" "$stage/OpenTaiko-VR.apk"
-    mv "$stage/OpenTaiko-VR.apk" build/
-    echo "Debug game APK verified: $PWD/build/OpenTaiko-VR.apk"
+    cp "$apk" "$stage/$output"
+    mv "$stage/$output" build/
+    echo "$config game APK verified: $PWD/build/$output"
     exit 0
 fi
 "$tools/aapt2" compile --dir res -o "$stage/resources.zip"

@@ -2,7 +2,7 @@
 
 ## Build the game
 
-On macOS, install Git, Python 3, JDK 21, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
+On macOS, install the Xcode command line tools, Git, Python 3, JDK 21, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
 the [Android SDK command-line tools](https://developer.android.com/studio#command-tools).
 Run from the repository root. Adjust the SDK path if needed.
 
@@ -15,8 +15,9 @@ dotnet workload install android
 ```
 
 For local use, [prepare-game.sh](prepare-game.sh) fetches the [matching OpenTaiko data](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko),
-BASS, FFmpeg and its mobile bindings. Existing data folders and native libraries
-are left in place. Review [third-party terms](../THIRD_PARTY_NOTICES.md) before use.
+BASS and the FFmpeg sources. [build-ffmpeg.sh](build-ffmpeg.sh) compiles
+the playback libraries with the Android NDK. Existing BASS libraries must
+match the pinned downloads. Review [third-party terms](../THIRD_PARTY_NOTICES.md) before use.
 Keep the full APK private pending redistribution clearance.
 
 ```sh
@@ -29,9 +30,25 @@ The default arm64 build uses the local Android debug key. You can also install
 `Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
 **Unknown Sources**. Updates need the same key. Back up songs and saves first.
 
-The Android build reports duplicate native inputs and 16 KB page-size warnings
-for several native dependencies. This is a local test build. Check the target
-device and resolve the library warnings before distributing it.
+Some third-party native libraries still require 4 KB pages. The full game
+has not been verified on devices with 16 KB pages.
+
+### Signing the game
+
+Use a stable private keystore outside the repository. Set `QUEST_KEYSTORE` to
+its absolute path and `QUEST_KEY_ALIAS` to the signing alias. Increase
+`ApplicationVersion` and `ApplicationDisplayVersion` in the
+[Android project](../OpenTaiko.Android/OpenTaiko.Android.csproj) before an update.
+
+Run `./Quest/build-apk.sh --release`. Enter the password at the signer prompt
+and compare the printed SHA-256 certificate fingerprint against your signing record.
+The output is `Quest/build/OpenTaiko-VR-release.apk`. The Android SDK also
+writes intermediate APKs. Only the verified output has passed this signing step.
+
+Keep the matching source tree and `Quest/build/FFmpeg-source.zip` with the APK.
+To rebuild the libraries offline, put the archive's FFmpeg tarball in
+`Quest/build/ffmpeg/` and run `./Quest/build-ffmpeg.sh` in the corresponding
+checkout. See [distribution terms](../THIRD_PARTY_NOTICES.md#full-game-and-other-targets).
 
 The Quest build includes the [Matsuri skin](Skin/System/Matsuri). Its [SVG drawings](art/)
 and [sprite and sound generator](matsuri.py) are included here. To regenerate the

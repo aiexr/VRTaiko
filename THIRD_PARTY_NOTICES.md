@@ -23,11 +23,18 @@ The [three original tracks and six charts](Quest/rooftop.py) and their [cover ar
 
 ## Full game and other targets
 
-The managed game retains the [upstream license collection](OpenTaiko/Licenses/) and [song credits and terms](OpenTaiko/README.md). The source license does not cover third-party music, skins, icons or trademarks. The inherited launcher images and desktop icons are separate from the Quest apps’ [drum icon](Quest/res/drawable/drum.xml).
+The managed game retains the [upstream license collection](OpenTaiko/Licenses/) and [song credits and terms](OpenTaiko/README.md). The source license does not cover third-party music, skins, icons or trademarks. The [drum vector](Quest/res/drawable/drum.xml) supplies the [desktop, documentation and phone icons](Quest/launcher.py).
 
-The [Quest setup script](Quest/prepare-game.sh) fetches the [OpenTaiko language files and databases](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko), BASS, BASSmix, BASS_FX and [Bytedeco FFmpeg 5.1.2-1.5.8](https://repo.maven.apache.org/maven2/org/bytedeco/ffmpeg/5.1.2-1.5.8/). The Android BASS notices ship in `assets/licenses/Android/`. The build checks that only Matsuri assets appear under `System/` and `Global/` in the Quest APK. Other game data and native libraries still need redistribution review.
+The [Quest setup script](Quest/prepare-game.sh) fetches the [OpenTaiko language files and databases](https://github.com/0auBSQ/OpenTaiko/tree/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/OpenTaiko) and proprietary audio libraries separately. The Quest game APK carries the vendor texts and [additional component notices](Quest/licenses/game/) in `assets/licenses/Android/`.
 
-The desktop, phone, iOS and experimental Quest game builds require a separate review of the exact files being distributed. Keep the MIT text and all applicable notices with them. Check [BASS licensing](https://www.un4seen.com/bass.html) for the intended use. Verify native FFmpeg build options and supply the [corresponding source and license information](https://ffmpeg.org/legal.html), including any changes. The mobile build uses [patched FFmpeg.AutoGen sources](third_party/FFmpeg.AutoGen/README.md). The bundled desktop FFmpeg notice describes a different build from the Android download.
+The downloaded language files include Noto Sans JP, Noto Sans KR and Source Han Sans SC, copyright 2014–2021 Adobe, under the [SIL Open Font License 1.1](Quest/licenses/Adobe-OFL.txt). Their original notices ship next to the fonts under `assets/Lang/`. The [input checksums](Quest/game-inputs.sha256) cover the language files, databases, initial save and Android BASS libraries and notices.
+
+- [BASS](https://www.un4seen.com/bass.html) is free for qualifying noncommercial use. BASSmix is free to use with BASS. BASS_FX has separate credit, fee and package conditions. Check those terms before distributing binaries or enabling payments.
+- The [Quest FFmpeg build](Quest/build-ffmpeg.sh) uses the unmodified [5.1.11 source](https://ffmpeg.org/releases/ffmpeg-5.1.11.tar.xz) with shared libraries under [LGPL 2.1 or later](Quest/licenses/game/FFmpeg-LGPL-2.1.txt). It disables network protocols and external codec autodetection. The desktop FFmpeg notice covers a different build.
+- [FFmpeg.AutoGen](third_party/FFmpeg.AutoGen/README.md) uses [LGPL 3.0](OpenTaiko/Licenses/FFmpeg.AutoGen.txt) with [GPL 3.0](Quest/licenses/game/GPL-3.0.txt). Both mobile loader patches are included in the source tree.
+- Distribute the matching project sources and `FFmpeg-source.zip` alongside any game APK. Preserve the notices and allow replacement and debugging of the LGPL components. See the [FFmpeg distribution checklist](https://ffmpeg.org/legal.html).
+
+The desktop, phone and iOS projects have separate native dependencies and packaging. This Quest build does not verify those distributions.
 
 ## Upstream contributors
 

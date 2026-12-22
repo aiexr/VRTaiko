@@ -49,6 +49,9 @@
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(Quest)' == 'true'">
+    <!-- Android's RID fallback otherwise brings in the glibc build alongside
+         libSDL2.so from the Android AAR. -->
+    <PackageReference Include="Ultz.Native.SDL" Version="2.30.1" ExcludeAssets="native" />
     <Compile Include="../Quest/QuestStartup.cs" />
     <Compile Include="../Quest/QuestInstallation.cs" />
     <Compile Include="../Quest/QuestAssets.cs" />
@@ -58,6 +61,7 @@
     <AndroidAsset Condition="'$(BundleSongs)' != 'true' And Exists('../Quest/build/songs.zip')" Include="../Quest/build/songs.zip" Link="assets\songs.zip" />
     <AndroidResource Remove="Resources/mipmap*/ic_launcher*.png;Resources/mipmap*/ic_launcher.xml" />
     <AndroidResource Include="../Quest/res/drawable/drum.xml" Link="Resources/drawable/drum.xml" />
+    <AndroidAsset Include="../Quest/licenses/game/*.txt" Link="assets/licenses/Android/%(Filename)%(Extension)" />
     <AndroidAsset Include="../Quest/build/game-licenses/*.txt" Link="assets/licenses/Android/%(Filename)%(Extension)" />
     <!-- Only the authored skin and its companion hit bank belong in a Quest game. -->
     <AndroidAsset Include="../Quest/Skin/**" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" />
@@ -66,6 +70,14 @@
     <_QuestNotice Include="RussoOne-OFL.txt;Apache-2.0.txt;JsonCpp.txt;jnipp.txt;android-jni-wrappers.txt;native_app_glue.txt;NOTICE;NOTICE.toolchain;NOTICES.txt;OpenTaiko.txt;USC.txt" />
     <AndroidAsset Include="@(_QuestNotice->'../Quest/build/assets/licenses/%(Identity)')" Link="assets\licenses\%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <!-- Silk.NET.Windowing.Sdl 2.21.0 contains two identical AARs. Import only
+       the named one, or Android tries to package all three SDL natives twice. -->
+  <Target Name="DeduplicateQuestSdl" BeforeTargets="_ResolveLibraryProjectImports" Condition="'$(Quest)' == 'true'">
+    <ItemGroup>
+      <AndroidAarLibrary Remove="$(NuGetPackageRoot)silk.net.windowing.sdl/2.21.0/lib/net6.0-android31.0/app-release.aar" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="_RequireQuestBuild" BeforeTargets="PrepareForBuild" Condition="'$(Quest)' == 'true'">
     <Error Condition="!Exists('../Quest/build/lib/arm64-v8a/libtaikoxr.so') Or !Exists('../Quest/build/lib/arm64-v8a/libopenxr_loader.so') Or !Exists('../Quest/build/assets/type.bin')" Text="Run Quest/build-apk.sh before building with -p:Quest=true." />
@@ -104,8 +116,10 @@
   <!-- BASS natives for Android (un4seen.com, fetched by scripts/download-bass.ps1 into jniLibs/).
        DllImport("bass") resolves libbass.so by SONAME convention — no resolver needed. -->
   <ItemGroup>
-    <AndroidNativeLibrary Include="jniLibs\arm64-v8a\*.so" Abi="arm64-v8a" />
-    <AndroidNativeLibrary Include="jniLibs\x86_64\*.so" Abi="x86_64" />
+    <AndroidNativeLibrary Remove="jniLibs/**/*.so" />
+    <AndroidNativeLibrary Condition="'$(Quest)' == 'true'" Include="jniLibs/arm64-v8a/libbass.so;jniLibs/arm64-v8a/libbassmix.so;jniLibs/arm64-v8a/libbass_fx.so;../Quest/build/ffmpeg/arm64-v8a/*.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Condition="'$(Quest)' != 'true'" Include="jniLibs/arm64-v8a/*.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Condition="'$(Quest)' != 'true'" Include="jniLibs\x86_64\*.so" Abi="x86_64" />
   </ItemGroup>
 
   <!-- Exclude desktop-platform native libraries that OpenTaiko.csproj bundles as Content. -->

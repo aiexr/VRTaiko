@@ -1,0 +1,23 @@
+VRTaiko game for Quest
+
+BASS 2.4 and BASSmix by Un4seen Developments Ltd.
+BASS_FX 2.4.12.1, copyright 2002-2018 JOBnik! (Arthur Aminov).
+See bass.txt, bassmix.txt and bass_fx.txt for terms and credits.
+https://www.un4seen.com/
+
+This build uses unmodified FFmpeg 5.1.11 under the GNU LGPL version 2.1
+or later as dynamically linked libraries. See FFmpeg-LGPL-2.1.txt.
+FFmpeg-source.zip accompanies the APK and includes the upstream source
+and build script. https://ffmpeg.org/
+The separate FFmpeg.AutoGen 5.1.1 binding includes the mobile loading
+patches in third_party/FFmpeg.AutoGen. See FFmpeg.AutoGen.txt in the
+parent directory and GPL-3.0.txt. The source and build instructions are
+included with the project. The upstream desktop FFmpeg notice applies
+to a different build.
+
+SkiaSharp 2.88.8 and HarfBuzzSharp 7.3.0.2 share the accompanying
+SkiaSharp-HarfBuzzSharp-notices.txt. Android-Mono and DotNet files cover
+the Android and .NET runtimes respectively.
+
+SevenZip 19.0.0 uses the LZMA SDK by Igor Pavlov.
+https://www.7-zip.org/sdk.html

@@ -1,8 +1,9 @@
 """Reject an incomplete full-game package before handing it to the player."""
 
+from hashlib import sha256
 from pathlib import Path
 import sys
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_DEFLATED
 
 
 def verify(apk, expected):
@@ -17,6 +18,25 @@ def compare(apk, name, source):
 
 
 with ZipFile(sys.argv[1]) as apk:
+    if len(apk.namelist()) != len(set(apk.namelist())):
+        raise SystemExit("Duplicate APK entries")
+    if "lib/arm64-v8a/libSDL2-2.0.so" in apk.namelist():
+        raise SystemExit("Desktop SDL packaged for Quest")
+    verify(apk, "lib/arm64-v8a/libSDL2.so")
+    # Existing data directories survive prepare-game.sh. Do not ship an
+    # edited save, extra files, or stale vendor binaries and notices.
+    pinned = set()
+    for line in Path("game-inputs.sha256").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        if sha256(apk.read(name)).hexdigest() != digest:
+            raise SystemExit(f"Unexpected game input: {name}")
+        pinned.add(name)
+    pinned.update("assets/licenses/Android/" + p.name for p in Path("licenses/game").glob("*.txt"))
+    prefixes = ("assets/Lang/", "assets/Databases/", "assets/__init__/",
+                "assets/licenses/Android/", "lib/arm64-v8a/libbass")
+    for name in apk.namelist():
+        if name.startswith(prefixes) and name not in pinned:
+            raise SystemExit(f"Unrecognized game input: {name}")
     index = set(apk.read("assets/assets_index.txt").decode("utf-8-sig").splitlines())
     required = {"__init__/Saves.db3", "CharaScript.lua", "Lang/en/lang.json",
                 "Databases/SongUnlockables.db3", "System/Matsuri/SkinConfig.ini",
@@ -67,9 +87,42 @@ with ZipFile(sys.argv[1]) as apk:
     for name in ("libtaikoxr.so", "libopenxr_loader.so"):
         compare(apk, "lib/arm64-v8a/" + name, "build/lib/arm64-v8a/" + name)
     compare(apk, "assets/songs.zip", "build/songs.zip")
-    for file in Path("build/game-licenses").glob("*.txt"):
+    with ZipFile("build/FFmpeg-source.zip") as source:
+        for name in ("build-ffmpeg.sh", "SHA256SUMS", "ffmpeg-5.1.11.tar.xz"):
+            if source.read(name) != (Path("build/ffmpeg") / name).read_bytes():
+                raise SystemExit(f"Stale FFmpeg source package: {name}")
+    native = Path("build/ffmpeg/arm64-v8a")
+    if {p.name for p in native.glob("*.so")} != {f"lib{lib}.so" for lib in
+            ("avcodec", "avformat", "avutil", "swscale", "swresample")}:
+        raise SystemExit("Unexpected FFmpeg libraries")
+    for file in native.glob("*.so"):
+        compare(apk, "lib/arm64-v8a/" + file.name, file)
+    for name in ("bass", "bassmix", "bass_fx"):
+        file = f"lib{name}.so"
+        compare(apk, "lib/arm64-v8a/" + file, Path("../OpenTaiko.Android/jniLibs/arm64-v8a") / file)
+    for file in Path("../OpenTaiko/Licenses").rglob("*"):
+        if file.is_file():
+            compare(apk, "assets/licenses/" + file.relative_to("../OpenTaiko/Licenses").as_posix(), file)
+    for file in [*Path("build/game-licenses").glob("*.txt"), *Path("licenses/game").glob("*.txt")]:
         compare(apk, "assets/licenses/Android/" + file.name, file)
     for file in Path(sys.argv[2]).rglob("*"):
         if file.is_file():
             compare(apk, "assets/" + file.relative_to(sys.argv[2]).as_posix(), file)
+    # Include the actual managed sources compiled into this APK, including both
+    # platform patches. Avoid bin/, obj/ and files unrelated to the binding.
+    binding = Path("../third_party/FFmpeg.AutoGen")
+    files = [binding / "FFmpeg.AutoGen.csproj", binding / "README.md",
+             Path("../OpenTaiko/Licenses/FFmpeg.AutoGen.txt"),
+             Path("licenses/game/GPL-3.0.txt"), Path("licenses/game/FFmpeg-LGPL-2.1.txt"),
+             Path("build-ffmpeg.sh"), *binding.glob("*.patch"), *binding.joinpath("upstream").rglob("*.cs")]
+    if not (binding / "upstream/FFmpeg.cs").is_file():
+        raise SystemExit("Missing source for FFmpeg.AutoGen")
+    companion = Path("build/FFmpeg-source.zip")
+    temp = companion.with_suffix(".tmp")
+    with ZipFile(temp, "w", ZIP_DEFLATED) as package:
+        for name in ("build-ffmpeg.sh", "SHA256SUMS", "ffmpeg-5.1.11.tar.xz"):
+            package.write(Path("build/ffmpeg") / name, name)
+        for file in sorted(files):
+            package.write(file, file.resolve().relative_to(Path("..").resolve()).as_posix())
+    temp.replace(companion)
     print(f"Verified {len(index)} indexed paths, game libraries, starter songs and VR assets.")
