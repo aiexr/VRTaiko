@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+from struct import unpack_from
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -17,12 +18,35 @@ def compare(apk, name, source):
         raise SystemExit(f"Stale file in Quest APK: {name}")
 
 
+def verify_library(apk, name):
+    # zipalign checks the APK container. Each arm64 ELF load segment must
+    # also be mappable on a 16 KB kernel, including .NET's assembly wrappers.
+    with apk.open(name) as lib:
+        header = lib.read(64)
+        if header[:6] != b"\x7fELF\x02\x01" or unpack_from("<H", header, 18)[0] != 183:
+            raise SystemExit(f"Expected an arm64 ELF library: {name}")
+        offset, = unpack_from("<Q", header, 32)
+        stride, count = unpack_from("<HH", header, 54)
+        lib.seek(offset)
+        loads = 0
+        for _ in range(count):
+            kind, _, file_offset, address, _, _, _, alignment = unpack_from("<II6Q", lib.read(stride))
+            if kind == 1:  # PT_LOAD
+                loads += 1
+                if alignment < 16384 or (address - file_offset) % 16384:
+                    raise SystemExit(f"Not aligned for 16 KB pages: {name}")
+        if not loads:
+            raise SystemExit(f"No loadable segments in {name}")
+
+
 with ZipFile(sys.argv[1]) as apk:
     if len(apk.namelist()) != len(set(apk.namelist())):
         raise SystemExit("Duplicate APK entries")
-    if "lib/arm64-v8a/libSDL2-2.0.so" in apk.namelist():
-        raise SystemExit("Desktop SDL packaged for Quest")
-    verify(apk, "lib/arm64-v8a/libSDL2.so")
+    for name in apk.namelist():
+        if name.startswith("lib/") and name.endswith(".so"):
+            if Path(name).name in {"libSDL2-2.0.so", "libSDL2.so", "libmain.so", "libhidapi.so"}:
+                raise SystemExit(f"Unexpected SDL window backend in Quest APK: {name}")
+            verify_library(apk, name)
     # Existing data directories survive prepare-game.sh. Do not ship an
     # edited save, extra files, or stale vendor binaries and notices.
     pinned = set()
@@ -80,7 +104,7 @@ with ZipFile(sys.argv[1]) as apk:
         verify(apk, "assets/" + name)
     for name in index:
         apk.getinfo("assets/" + name)
-    for name in ("_OpenTaiko.Android.dll", "_OpenTaiko.dll", "_FDK.dll", "lua54", "lmdb",
+    for name in ("_OpenTaiko.Android.dll", "_OpenTaiko.dll", "_FDK.dll", "_Silk.NET.Windowing.Sdl.dll", "lua54", "lmdb",
                  "e_sqlite3", "SkiaSharp", "HarfBuzzSharp", "bass", "bassmix", "bass_fx",
                  "avcodec", "avformat", "avutil", "swscale", "swresample"):
         verify(apk, f"lib/arm64-v8a/lib{name}.so")

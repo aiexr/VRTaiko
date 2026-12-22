@@ -49,9 +49,11 @@
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(Quest)' == 'true'">
-    <!-- Android's RID fallback otherwise brings in the glibc build alongside
-         libSDL2.so from the Android AAR. -->
+    <!-- Quest owns the GL context and input. Keep the managed SDL types referenced by
+         desktop code without importing the unused SDL activity or its native libraries. -->
     <PackageReference Include="Ultz.Native.SDL" Version="2.30.1" ExcludeAssets="native" />
+    <PackageReference Include="Silk.NET.Windowing.Sdl" Version="2.21.0" ExcludeAssets="all" GeneratePathProperty="true" />
+    <Reference Include="Silk.NET.Windowing.Sdl" HintPath="$(PkgSilk_NET_Windowing_Sdl)/lib/net6.0/Silk.NET.Windowing.Sdl.dll" />
     <Compile Include="../Quest/QuestStartup.cs" />
     <Compile Include="../Quest/QuestInstallation.cs" />
     <Compile Include="../Quest/QuestAssets.cs" />
@@ -63,6 +65,7 @@
     <AndroidResource Include="../Quest/res/drawable/drum.xml" Link="Resources/drawable/drum.xml" />
     <AndroidAsset Include="../Quest/licenses/game/*.txt" Link="assets/licenses/Android/%(Filename)%(Extension)" />
     <AndroidAsset Include="../Quest/build/game-licenses/*.txt" Link="assets/licenses/Android/%(Filename)%(Extension)" />
+    <AndroidAsset Include="../Quest/build/game-licenses/bass_fx24-android.zip" Link="assets/licenses/Android/bass_fx24-android.zip" />
     <!-- Only the authored skin and its companion hit bank belong in a Quest game. -->
     <AndroidAsset Include="../Quest/Skin/**" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="../Quest/build/assets/type.bin" Link="assets\type.bin" />
@@ -70,14 +73,6 @@
     <_QuestNotice Include="RussoOne-OFL.txt;Apache-2.0.txt;JsonCpp.txt;jnipp.txt;android-jni-wrappers.txt;native_app_glue.txt;NOTICE;NOTICE.toolchain;NOTICES.txt;OpenTaiko.txt;USC.txt" />
     <AndroidAsset Include="@(_QuestNotice->'../Quest/build/assets/licenses/%(Identity)')" Link="assets\licenses\%(Filename)%(Extension)" />
   </ItemGroup>
-
-  <!-- Silk.NET.Windowing.Sdl 2.21.0 contains two identical AARs. Import only
-       the named one, or Android tries to package all three SDL natives twice. -->
-  <Target Name="DeduplicateQuestSdl" BeforeTargets="_ResolveLibraryProjectImports" Condition="'$(Quest)' == 'true'">
-    <ItemGroup>
-      <AndroidAarLibrary Remove="$(NuGetPackageRoot)silk.net.windowing.sdl/2.21.0/lib/net6.0-android31.0/app-release.aar" />
-    </ItemGroup>
-  </Target>
 
   <Target Name="_RequireQuestBuild" BeforeTargets="PrepareForBuild" Condition="'$(Quest)' == 'true'">
     <Error Condition="!Exists('../Quest/build/lib/arm64-v8a/libtaikoxr.so') Or !Exists('../Quest/build/lib/arm64-v8a/libopenxr_loader.so') Or !Exists('../Quest/build/assets/type.bin')" Text="Run Quest/build-apk.sh before building with -p:Quest=true." />
@@ -105,8 +100,8 @@
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="SkiaSharp.NativeAssets.Android" Version="2.88.8" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Android" Version="7.3.0.2" />
+    <PackageReference Condition="'$(Quest)' != 'true'" Include="SkiaSharp.NativeAssets.Android" Version="2.88.8" />
+    <PackageReference Condition="'$(Quest)' != 'true'" Include="HarfBuzzSharp.NativeAssets.Android" Version="7.3.0.2" />
     <!-- Host-side Bass.Pause()/Bass.Start() on activity lifecycle (same version FDK uses). -->
     <PackageReference Include="ManagedBass" Version="3.1.1" />
     <!-- KeraLua and LightningDB both ship android-arm64 natives in their NuGet packages

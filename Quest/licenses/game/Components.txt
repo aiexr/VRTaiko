@@ -3,6 +3,7 @@ VRTaiko game for Quest
 BASS 2.4 and BASSmix by Un4seen Developments Ltd.
 BASS_FX 2.4.12.1, copyright 2002-2018 JOBnik! (Arthur Aminov).
 See bass.txt, bassmix.txt and bass_fx.txt for terms and credits.
+The original BASS_FX Android archive and C header are in bass_fx24-android.zip.
 https://www.un4seen.com/
 
 This build uses unmodified FFmpeg 5.1.11 under the GNU LGPL version 2.1
@@ -15,9 +16,13 @@ parent directory and GPL-3.0.txt. The source and build instructions are
 included with the project. The upstream desktop FFmpeg notice applies
 to a different build.
 
-SkiaSharp 2.88.8 and HarfBuzzSharp 7.3.0.2 share the accompanying
+SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.5 share the accompanying
 SkiaSharp-HarfBuzzSharp-notices.txt. Android-Mono and DotNet files cover
 the Android and .NET runtimes respectively.
+
+KeraLua 1.4.11 uses Lua 5.4.9, copyright 1994-2026 Lua.org, PUC-Rio.
+See KeraLua.txt and Lua.txt in the parent directory.
+LightningDB 0.25.0 includes LMDB. See LightningDB_LMDB.txt.
 
 SevenZip 19.0.0 uses the LZMA SDK by Igor Pavlov.
 https://www.7-zip.org/sdk.html

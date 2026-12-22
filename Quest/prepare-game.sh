@@ -39,4 +39,6 @@ bass() {
 bass '' bass 236c9017728a910dfe74e79d36d98ad6784f3558c21e8812cfcbafe9bd0fef41
 bass '' bassmix 7bf01ac63c7fbf7d9865ddc7e4ddfb11fa324179bb7baebdf0bdb9ba87410b5c
 bass z/0/ bass_fx aad7395619fe8d5683cf0cd2069aef1f3a0913f579d89892fd6bfa6168ac0180
+# Retain the unmodified distribution, including the C header and examples.
+cp "$tmp/package.zip" Quest/build/game-licenses/bass_fx24-android.zip
 bash Quest/build-ffmpeg.sh

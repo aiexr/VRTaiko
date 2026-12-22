@@ -66,7 +66,7 @@ if [[ "$practice" == false ]]; then
     for file in "$skin/SkinConfig.ini" "$skin"/Modules/Stages/{_boot,_title}/Script.lua \
         ../OpenTaiko/Lang/en/lang.json ../OpenTaiko/Databases/SongUnlockables.db3 \
         ../OpenTaiko.Android/jniLibs/arm64-v8a/lib{bass,bass_fx,bassmix}.so \
-        build/game-licenses/{bass,bassmix,bass_fx}.txt; do
+        build/game-licenses/{bass,bassmix,bass_fx}.txt build/game-licenses/bass_fx24-android.zip; do
         [[ -s "$file" ]] || { echo "Missing $file. Run Quest/prepare-game.sh first." >&2; exit 1; }
     done
     mkdir -p build/assets

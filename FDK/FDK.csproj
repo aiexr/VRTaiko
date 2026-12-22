@@ -32,6 +32,11 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.macOS" Version="7.3.0.2" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="7.3.0.2" />
   </ItemGroup>
+  <!-- Match the Android libraries built for 16 KB pages on Quest. -->
+  <ItemGroup Condition="'$(Quest)' == 'true'">
+    <PackageReference Update="SkiaSharp;SkiaSharp.HarfBuzz" Version="3.119.4" />
+    <PackageReference Remove="SkiaSharp.NativeAssets.macOS;SkiaSharp.NativeAssets.Linux.NoDependencies;HarfBuzzSharp.NativeAssets.macOS;HarfBuzzSharp.NativeAssets.Linux" />
+  </ItemGroup>
   <ItemGroup Label="Resources">
     <EmbeddedResource Include="mplus-1p-medium.ttf" />
   </ItemGroup>

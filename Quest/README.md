@@ -18,7 +18,6 @@ For local use, [prepare-game.sh](prepare-game.sh) fetches the [matching OpenTaik
 BASS and the FFmpeg sources. [build-ffmpeg.sh](build-ffmpeg.sh) compiles
 the playback libraries with the Android NDK. Existing BASS libraries must
 match the pinned downloads. Review [third-party terms](../THIRD_PARTY_NOTICES.md) before use.
-Keep the full APK private pending redistribution clearance.
 
 ```sh
 ./Quest/prepare-game.sh
@@ -30,8 +29,8 @@ The default arm64 build uses the local Android debug key. You can also install
 `Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
 **Unknown Sources**. Updates need the same key. Back up songs and saves first.
 
-Some third-party native libraries still require 4 KB pages. The full game
-has not been verified on devices with 16 KB pages.
+The build checks each arm64 library for 16 KB alignment. Running the game
+on a headset with 16 KB pages still needs verification.
 
 ### Signing the game
 
@@ -45,6 +44,7 @@ and compare the printed SHA-256 certificate fingerprint against your signing rec
 The output is `Quest/build/OpenTaiko-VR-release.apk`. The Android SDK also
 writes intermediate APKs. Only the verified output has passed this signing step.
 
+This build is intended for free, noncommercial distribution without tips or ads.
 Keep the matching source tree and `Quest/build/FFmpeg-source.zip` with the APK.
 To rebuild the libraries offline, put the archive's FFmpeg tarball in
 `Quest/build/ffmpeg/` and run `./Quest/build-ffmpeg.sh` in the corresponding
