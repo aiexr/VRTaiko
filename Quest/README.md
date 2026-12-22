@@ -27,7 +27,10 @@ adb install -r Quest/build/OpenTaiko-VR.apk
 
 The default arm64 build uses the local Android debug key. You can also install
 `Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
-**Unknown Sources**. Updates need the same key. Back up songs and saves first.
+**Unknown Sources**. For updates, back up `Android/data/dev.opentaiko.quest/files/`
+and use `adb install -r` with an APK signed by the same key. If Android reports a
+signature mismatch, rebuild with the original key. Uninstalling or clearing app
+data removes local scores and songs.
 
 The build checks each arm64 library for 16 KB alignment. Running the game
 on a headset with 16 KB pages still needs verification.
