@@ -8,7 +8,7 @@ Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest with a drums
 
 This independent, experimental port targets Quest 2, Pro, 3 and 3S. Headset testing is still pending.
 
-There’s no public APK yet. [Download the source](https://github.com/aiexr/opentaiko-vr/archive/refs/heads/main.zip) and follow the [macOS build guide](Quest/README.md#build-the-game). Enable [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect the headset by USB and approve debugging.
+There’s no public APK yet. [Download the source](https://github.com/aiexr/VRTaiko/archive/refs/heads/main.zip) and follow the [macOS build guide](Quest/README.md#build-the-game). Enable [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect the headset by USB and approve debugging.
 
 ```sh
 adb install -r Quest/build/OpenTaiko-VR.apk
