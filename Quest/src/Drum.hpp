@@ -18,6 +18,7 @@ inline float dot(Point a, Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 // Metres in the player's initial yaw frame. Rendering and collision share this plane.
 constexpr Point Head{0,-.48f,-.62f}, Normal{0,.8f,.6f}, Up{0,.6f,-.8f};
 constexpr float Skin=.205f, Rim=.258f;
+constexpr float FaceHeight=.002f, StickRadius=.012f;
 
 // USB usages consumed by CInputKeyboard_Android.TouchKeyDown.
 enum Key : uint8_t { None=0, D=7, F=9, J=13, K=14, Enter=40, Escape=41, F1=58,
@@ -96,7 +97,9 @@ public:
 };
 struct Stroke
 {
-    Point last;
+    Stick last;
+    Point impact;
+    float travel=0;
     bool armed=false;
     Key update(Stick stick, int hand, Point head=Head);
 };

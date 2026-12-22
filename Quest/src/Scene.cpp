@@ -478,14 +478,13 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     Point head=g.pitch.head();
     float lift=(head.y-Head.y)*.5f;
     box({0,-1.24f+lift,head.z-.27f},{.195f,.31f+lift,.24f},0x562b22);
-    cylinder(head-Normal*.54f,head-Normal*.01f,Rim,0xbb4b24,64);
+    // Recess the barrel under the collar so their side faces never coincide.
+    cylinder(head-Normal*.54f,head-Normal*.04f,Rim-.004f,0xbb4b24,64);
     cylinder(head-Normal*.06f,head,Rim,0x7d331d,64);
-    // A narrow ink edge and an off-centre pool of light on the drumhead.
-    // Keep the boundary between cream and cyan exactly at the strike radius.
+    // One continuous cream surface, with the outline on the rim side.
     constexpr unsigned ink=0x243f50;
     cylinder(head,head+Normal*.001f,Rim,ink,64);
-    Point face=head+Normal*.002f;
-    Point lit=face+Point{-.012f,0,0}+Up*.014f;
+    Point face=head+Normal*FaceHeight;
     auto radial=[](int i) {
         float t=6.2831853f*i/64;
         return Point{std::cos(t),0,0}+Up*std::sin(t);
@@ -496,11 +495,9 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
         auto ring=[&](float outer, float inner, unsigned color) {
             quad(face+a*outer,face+b*outer,face+b*inner,face+a*inner,color);
         };
-        ring(Rim-.005f,Skin+.005f,dot(a,Up)-a.x<-.6f ? 0x1badc9 : cyan);
+        ring(Rim-.005f,Skin+.005f,cyan);
         ring(Skin+.005f,Skin,ink);
-        auto p=lit+a*(Skin-.023f), q=lit+b*(Skin-.023f);
-        quad(face+a*Skin,face+b*Skin,q,p,0xe8b985);
-        quad(lit,p,q,lit,milk);
+        quad(face,face+a*Skin,face+b*Skin,face,milk);
     }
     for (int i=0; i<48; ++i)
     {
@@ -512,13 +509,23 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
     {
         if (g.flash[h]>0)
         {
-            Point p=head+Point{(h?1.f:-1.f)*(g.rim[h]?.224f:.12f),0,0};
-            cylinder(p+Normal*.003f,p+Normal*.004f,g.rim[h]?.016f:.05f,0xffffff);
+            // Show exactly where the stick landed, including crossed hands.
+            float life=g.flash[h]*10;
+            float radius=StickRadius+(1-life)*(g.rim[h] ? .022f : .042f);
+            auto ripple=[&](int i,float r) {
+                Point p=g.strokes[h].impact+radial(i)*r;
+                if (dot(p,p)>Rim*Rim) p=p*(Rim/std::sqrt(dot(p,p)));
+                return head+p+Normal*.006f;
+            };
+            float inside=radius-.009f*life;
+            for (int i=0; i<64; i+=2)
+                quad(ripple(i,radius),ripple(i+2,radius),ripple(i+2,inside),ripple(i,inside),
+                     g.rim[h] ? 0xffffff : 0xe67135);
         }
         auto s=g.sticks[h];
         if (!s.tracked) continue;
         auto shaft=s.tip-s.base;
-        cylinder(s.base-shaft*.3f,s.tip,.012f,0xffdda2);
+        cylinder(s.base-shaft*.3f,s.tip,StickRadius,0xffdda2);
 
     }
 }

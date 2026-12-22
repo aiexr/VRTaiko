@@ -1,6 +1,6 @@
 # VRTaiko
 
-Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest with a drumstick in each hand. Strike the cream head for red notes (Don) and the blue rim for blue notes (Ka). Either hand works for either color.
+Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest with a drumstick in each hand. Hit anywhere on the cream head for red notes (Don) or the blue rim for blue notes (Ka). The front half of either stick counts.
 
 ![Rooftop on Normal with the Matsuri skin](Quest/screenshots/gameplay.png)
 

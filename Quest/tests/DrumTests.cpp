@@ -6,7 +6,8 @@
 using namespace vr;
 static Stick tip(float x, float z)
 {
-    return {{}, Head+Point{x,0,0}+Normal*z,true};
+    Point end=Head+Point{x,0,0}+Normal*z;
+    return {end+Point{0,0,.34f},end,true};
 }
 
 static Controller hand(float x, float z)
@@ -14,8 +15,76 @@ static Controller hand(float x, float z)
     return {tip(x,z).tip+Point{0,0,.34f},{},true};
 }
 
+static void drumSurface()
+{
+    // A normal tip strike anywhere on either half, including the far edge.
+    for (int h : {0,1})
+        for (int i=0; i<72; ++i)
+            for (float r : {0.f,.08f,.17f,Skin-.001f,Skin+.001f,.235f,Rim,Rim+.008f,Rim+.016f})
+            {
+                float angle=i*6.2831853f/72;
+                Point offset=Point{std::cos(angle),0,0}*r+Up*(r*std::sin(angle));
+                Drum drum;
+                Input input;
+                for (float height : {.055f,-.035f})
+                {
+                    // Point straight into the plane so the shaft cannot reach
+                    // back over the rim when testing just outside its radius.
+                    input.hands[h]={Head+offset+Normal*(height+.34f),{-.4472136f,0,0,.8944272f},true};
+                    drum.update(input,.012f);
+                }
+                Key expected=r>Rim+StickRadius ? None : r>Skin ? (h ? K : D) : (h ? J : F);
+                assert(drum.keys[h]==expected && drum.keys[1-h]==None);
+                assert((drum.pulses[h].amplitude>0)==(expected!=None));
+                if (r<=Rim) assert(dot(drum.strokes[h].impact-offset,drum.strokes[h].impact-offset)<1.e-9f);
+            }
+
+    // The tip clears the far edge, crosses the plane outside the disk,
+    // then the shaft lands in a later frame. The grip never counts.
+    auto overTop=[](float distance,float height) {
+        auto s=tip(0,height);
+        return Stick{s.base+Up*distance,s.tip+Up*distance,true};
+    };
+    for (int h : {0,1})
+    {
+        Stroke stroke;
+        assert(stroke.update(overTop(.34f,.06f),h)==None);
+        assert(stroke.update(overTop(.34f,-.01f),h)==None);
+        assert(stroke.update(overTop(.34f,-.08f),h)==(h ? K : D));
+        assert(dot(stroke.impact,Up)>.245f);
+        assert(stroke.update(overTop(.34f,-.13f),h)==None);
+        assert(stroke.update(overTop(.34f,.06f),h)==None);
+        assert(stroke.update(overTop(.34f,-.09f),h)==(h ? K : D));
+        stroke={};
+        stroke.update(overTop(.44f,.05f),h);
+        assert(stroke.update(overTop(.44f,-.19f),h)==None);
+    }
+
+    // A flat shaft that touches cream and rim together gives one Ka.
+    Stroke flat;
+    auto parallel=[](float height) {
+        Point p=Head+Up*.14f+Normal*height;
+        return Stick{p+Up*.34f,p,true};
+    };
+    flat.update(parallel(.05f),0);
+    assert(flat.update(parallel(-.03f),0)==D);
+    assert(flat.update(parallel(-.06f),0)==None);
+
+    // Rotate about a stationary tip. Only the shaft moves inward.
+    Stroke wrist;
+    Point pivot=Head+Up*.08f+Normal*.02f;
+    auto angle=[&](float a) {
+        return Stick{pivot+(Normal*std::sin(a)-Up*std::cos(a))*.34f,pivot,true};
+    };
+    wrist.update({pivot+Normal*.38f,pivot+Normal*.04f,true},1);
+    wrist.update(angle(.1f),1);
+    assert(wrist.update(angle(-.1f),1)==J);
+    assert(std::abs(wrist.travel-.34f*std::sin(.1f))<.0001f);
+}
+
 int main()
 {
+    drumSurface();
     for (const auto& key : deck)
     {
         Drum cabinet;
@@ -48,20 +117,22 @@ int main()
     assert(stroke.update(tip(0,-.05f),0)==None);
     stroke.update(tip(.32f,.05f),1);
     assert(stroke.update(tip(.32f,-.05f),1)==None);
-    stroke.update(tip(.16f,.05f),1);
-    assert(stroke.update(tip(.28f,-.05f),1)==K);
+    // Cross the rim halfway through the frame, allowing for stick thickness.
+    constexpr float touch=FaceHeight+StickRadius;
+    stroke.update(tip(.16f,touch+.05f),1);
+    assert(stroke.update(tip(.28f,touch-.05f),1)==K);
     stroke.update(tip(0,.05f),1);
     assert(stroke.update(tip(0,-.05f),1)==J);
 
-    // Equal inward tip speeds at different refresh rates feel the same.
+    // Equal inward speeds at different refresh rates feel the same.
     auto strike=[](float speed, float dt, float x, float slide=0) {
         Drum player;
         Input input;
         input.hands[0]=hand(x,.04f);
         player.update(input,dt);
-        input.hands[0]=hand(x,.002f);
+        input.hands[0]=hand(x,touch+.002f);
         player.update(input,dt);
-        input.hands[0]=hand(x+slide,.002f-speed*dt);
+        input.hands[0]=hand(x+slide,touch+.002f-speed*dt);
         player.update(input,dt);
         assert(player.pulses[1].amplitude==0);
         Pulse pulse=player.pulses[0];
@@ -74,6 +145,8 @@ int main()
     assert(soft.nanoseconds<hard.nanoseconds);
     assert(std::abs(hard.amplitude-strike(4,1.f/72,0,.1f).amplitude)<.0001f);
     assert(strike(4,1.f/90,.23f).nanoseconds<hard.nanoseconds);
+    assert(strike(6,1.f/90,0).amplitude>hard.amplitude);
+    assert(strike(6,1.f/90,0).nanoseconds>hard.nanoseconds);
     assert(strike(9,1.f/90,0).amplitude==1);
     assert(!strike(2,1.f/90,.29f).nanoseconds && !strike(1,.09f,0).nanoseconds);
 

@@ -79,11 +79,11 @@ before distributing it.
 ### Controls
 
 Face forward at a comfortable playing height. Y repositions the cabinet relative
-to the headset. The virtual sticks extend 34 cm from each controller. Strike the
-cream head or cyan rim, then lift the tip at least 2.5 cm above the surface.
-The cabinet shows separate hit counts. Each contact triggers an audio cue, a flash
-and a short pulse in the striking controller. Faster strikes produce stronger
-pulses. Rim taps have a shorter pulse than head taps.
+to the headset. The front half of each 34 cm stick registers hits. Strike
+anywhere on the cream head for Don or the cyan rim for Ka. If both touch
+at once, the rim wins. Lift the stick 2.5 cm above the drum between hits.
+The flash marks the contact point. Faster hits give stronger pulses in the
+striking controller. Rim taps have a shorter pulse than head taps.
 
 | Input | Practice | OpenTaiko Android host |
 | --- | --- | --- |
@@ -263,9 +263,10 @@ Run these checks on a headset in each build.
 - [ ] At 0°, both sticks match their original orientation. Check −30°, +30°
   and intermediate angles. Each adjustment changes pitch by 1° without wrapping
   at the limits. Both hands tilt in the same direction.
-- [ ] With each hand at neutral and both limits, confirm the visible tip aligns
-  with contact on the cream head (Don) and cyan rim (Ka). Verify the correct
-  practice counter or host input and no hit when the tip misses the drum.
+- [ ] With each hand at neutral and both limits, strike the upper and lower
+  head and both sides of the rim. Reach the tip past the far edge and hit
+  the rim with the shaft. Check for a single Ka and a flash at the contact.
+  Missing with the entire striking half should produce no hit.
 - [ ] Hold a tip against the drum. Confirm no repeat hit until it rises at least
   2.5 cm and strikes again. Check that each hand rearms independently.
 - [ ] Move the preview through the drum, reset, apply and cancel in separate

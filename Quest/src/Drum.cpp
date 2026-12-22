@@ -22,22 +22,57 @@ Point rotate(Rotation q, Point p)
 
 Key Stroke::update(Stick stick, int hand, Point head)
 {
-    Point p = stick.tip-head;
-    Point from = last;
-    last = p;
+    const Stick previous=last;
+    last=stick;
     if (!stick.tracked) { armed=false; return None; }
-    float z = dot(p,Normal), before = dot(from,Normal);
-    // Allow for float rounding when subtracting the world-space drum center.
-    if (z >= .025f-1.e-7f) armed = true;
-    if (!armed || z > 0 || before <= 0) return None;
-    armed = false;
-    // Swept crossing catches fast strikes without relying on a frame inside the drum.
-    Point delta = p-from;
-    if (dot(delta,delta) > .40f*.40f) return None;
-    Point impact = from+delta*(before/(before-z));
-    float r2 = dot(impact,impact);
-    if (r2 > Rim*Rim) return None;
-    return r2 <= Skin*Skin ? (hand ? J : F) : (hand ? K : D);
+
+    // Sweep the striking half from tip to midpoint. At 34 cm the probes
+    // are 5.3 mm apart, well inside the 12 mm radius of the stick.
+    constexpr int intervals=32;
+    constexpr float reach=Rim+StickRadius;
+    constexpr float touch=FaceHeight+StickRadius;
+    constexpr float lift=.025f-1.e-7f;
+    Point tip=stick.tip-head, shaft=(stick.base-stick.tip)*.5f;
+    Point oldTip=previous.tip-head, oldShaft=(previous.base-previous.tip)*.5f;
+    auto jumped=[](Point delta) { return dot(delta,delta)>.40f*.40f; };
+    if (jumped(tip-oldTip) || jumped((tip+shaft)-(oldTip+oldShaft))) armed=false;
+
+    bool overDrum=false, raised=true;
+    float first=2.f;
+    Key hit=None;
+    for (int i=0; i<=intervals; ++i)
+    {
+        float u=float(i)/intervals;
+        Point now=tip+shaft*u;
+        float height=dot(now,Normal);
+        Point flat=now-Normal*height;
+        if (dot(flat,flat)<=reach*reach)
+        {
+            overDrum=true;
+            if (height<lift) raised=false;
+        }
+        if (!armed || height>touch) continue;
+        Point from=oldTip+oldShaft*u;
+        float before=dot(from,Normal);
+        if (before<=touch) continue;
+        float t=(before-touch)/(before-height);
+        Point contact=from+(now-from)*t-Normal*touch;
+        float r2=dot(contact,contact);
+        if (r2>reach*reach) continue;
+        // A tip can pass beyond the top of the drum before the shaft
+        // lands. Only actual contact consumes the stroke. A flat strike
+        // touching both regions simultaneously catches the hard rim.
+        bool rim=r2>Skin*Skin;
+        bool tied=std::abs(t-first)<=.0001f;
+        if (tied ? (!rim || hit==D || hit==K) : t>first) continue;
+        first=t;
+        hit=rim ? (hand ? K : D) : (hand ? J : F);
+        travel=before-height;
+        impact=r2>Rim*Rim ? contact*(Rim/std::sqrt(r2)) : contact;
+    }
+    if (hit!=None) armed=false;
+    else if (overDrum ? raised : std::min(dot(tip,Normal),dot(tip+shaft,Normal))>=lift) armed=true;
+    return hit;
 }
 
 CabinetPointer CabinetPointer::aim(const Controller& hand)
@@ -157,16 +192,16 @@ void Drum::update(Input next, float dt)
     {
         flash[h] = std::max(0.f,flash[h]-dt);
         if (deckKey!=None) { strokes[h]={}; continue; }
-        Point previous=strokes[h].last;
         Point head=pitch.head();
         keys[h] = strokes[h].update(sticks[h],h,head);
         if (keys[h] == None) continue;
         rim[h] = keys[h]==D || keys[h]==K;
-        // Tip speed normal to the head includes wrist rotation but ignores
-        // sideways sweeps. Crossing detection has already rejected pose jumps.
-        float speed=dot(previous-strokes[h].last,Normal)/dt;
-        float strength=std::clamp(speed/5.f,0.f,1.f);
-        pulses[h]={.16f+.84f*strength, (rim[h] ? 10000000 : 15000000) + int64_t(strength*8000000)};
+        // Use the inward speed of the part that landed, including wrist
+        // rotation. Reserve the strongest pulses for hard strikes.
+        float speed=strokes[h].travel/dt;
+        float strength=std::clamp(speed/7.5f,0.f,1.f);
+        float durationMs=rim[h] ? 15+20*strength : 21+29*strength;
+        pulses[h]={.18f+.82f*strength,int64_t(durationMs*1.e6f)};
         flash[h] = .10f;
         ++(rim[h] ? ka : don);
     }
