@@ -1,4 +1,6 @@
-# Additional informations
+# OpenTaiko desktop skin and soundtrack credits
+
+These credits and usage terms apply to the original OpenTaiko assets. VRTaiko ships the [Matsuri skin and three starter songs](../THIRD_PARTY_NOTICES.md#quest) on Quest.
 
 ## SimpleStyle skin
 

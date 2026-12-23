@@ -1,4 +1,16 @@
-# Changelog
+# VRTaiko releases
+
+## [0.7.9](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.9)
+
+- Scroll through songs with either thumbstick. Each folder remembers the last selection, even after you close the game.
+- See your combo beside the target in all three views. Balloon notes stay visible while you hit them.
+- Adjust player height separately from the drum and choose a refresh rate up to 120 Hz on supported headsets.
+
+[Install or update on Quest](README.md#install-on-quest)
+
+# OpenTaiko changelog
+
+The entries below follow the [upstream engine](https://github.com/0auBSQ/OpenTaiko) version numbers.
 
 ## [0.7.0.26] - 2026-12-13 (Beta)
 

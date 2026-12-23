@@ -1,92 +1,33 @@
-<p align="center">
-  <img src="https://user-images.githubusercontent.com/58159635/140600257-f712fc48-d09a-4a5e-a78d-e7c65ca19b80.png">
-</p>
+# VRTaiko
 
-# OpenTaiko
+Meta Quest のコントローラーをバチにして、[OpenTaiko](https://github.com/0auBSQ/OpenTaiko) を遊べます。Quest 3 で動作確認済みです。
 
-旧名称 TJAPlayer3-Develop-BSQ (非公式なTJAPlayer3の継続)
+[APK をダウンロード](https://github.com/aiexr/VRTaiko/releases/latest/download/VRTaiko.apk) · [プレイ動画](README.md#vrtaiko) · [简体中文](README-ZH.md)
 
-- Discord : https://discord.gg/aA8scTvZ6B
-- Discord (日本語) : https://discord.gg/CJ4nTkpy7t
+## インストールと更新
 
-## 使用上の注意 （重要）
+1. Quest の[開発者モード](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)を有効にし、USB でパソコンに接続します。ヘッドセット内で USB デバッグを許可します。
+2. [SideQuest](https://sidequestvr.com/setup-howto) で `VRTaiko.apk` をインストールします。adb を使う場合は、ダウンロード先で `adb install -r VRTaiko.apk` を実行します。
+3. ライブラリの「提供元不明」から **VRTaiko** を起動します。
 
-- このゲームを使用する場合は、**全て自己責任**でお願いします。
+更新時は新しい APK を上書きインストールしてください。**アンインストールやデータの消去をすると、曲やスコア、設定が失われます。** 署名が一致しない場合は、前回と同じ署名の APK を使ってください。
 
-- 著作権を反するスキンや派生ビルドのサポートは原則行いませんのでご了承ください。
+## 遊び方
 
-- 質問する前に、まずは自分で調べたりしてください。
-また、[取扱説明書](https://drive.google.com/file/d/1VJoia2M_EWrf58xsATL7udIJ0ozR2YFf/view?usp=sharing)や[Wiki](https://seesaawiki.jp/opentaiko-unofficial/)もご確認ください。
+**Y** で正面を合わせ、**X** で太鼓の高さや距離、バチの角度を調整します。**Play** で曲と難易度を選び、赤い音符（ドン）は面、青い音符（カッ）はふちを叩きます。
 
-- 常時60fpsを保てないPCでの動作は快適なプレイは期待できません。
+- タイトル画面で **Arcade mode** をオフにすると、音符が奥から手前に流れる表示と、右から左に流れる表示を選べます。
+- 左コントローラーのメニューボタンで音符の速さを変えられます。
+- **Practice** では曲を聴きながら開始位置を選び、再生速度を 50〜150% に調整できます。
 
-- 上記のリリースのバージョン以外でサポートは行いませんので自己責任でお願いします。
+## 曲を追加する
 
-- 0.6.0以降は、OpenTaiko HubからOpenTaikoのリリースをダウンロードして管理してください。https://github.com/OpenTaiko/OpenTaiko-Hub
+初回起動後、Quest の `Android/data/dev.opentaiko.quest/files/` に OpenTaiko の `Songs` フォルダーを USB でコピーします。`.tja`、音源、画像は同じフォルダーに入れたままにしてください。コピー後に **Settings → Reload songs** を選びます。
 
-### 動画、配信等でのご利用について
+osu!taiko の譜面は **Settings** の **Import .osz** または **Import osu! folder** から取り込めます。osu!standard の譜面変換は試験的な機能です。
 
-タグ機能のあるサイトの場合、「OpenTaiko」といったタグを付けることで、誤解を防ぐとともに、関連動画として出やすくなるメリットがあるため、推奨します。
+## ライセンス
 
-知的所有権侵害は支援しておりませんので、自国の著作権規則に基づいて行動してください。
-OpenTaikoチームも著作権を反するスキンの二次配布についても固く反対します。（解析、本家、など）
+再配布の際はライセンス表記を残し、各ライブラリの配布条件に従ってください。追加した曲や画像の利用には、それぞれの権利者が定めた条件が適用されます。
 
-### 改造・再配布(二次配布)を行う場合について
-
-OpenTaikoはオープンソースソフトウェア(MIT)です。
-MITライセンスのルールのもと、改造・再配布を行うことは自由ですが、**全て自己責任**でお願いします。
-また、使用しているライブラリのライセンス上、**必ず**「Licenses」フォルダを同梱の上、改造・再配布をお願いします。
-外部スキンや、譜面パッケージを同梱する場合は、それぞれの制作者のルールや規約を守ってください。
-これらにOpenTaikoのライセンスは適用されません。
-
-### 目標・目標ではない物事
-
-**目標**
-
-- 様々な楽しい太鼓のプレイ手段を設けること。
-
-- より多くのスキンのカスタマイズを可能にすること、「色々な見た目のスキンを簡単に作れる」ということを可能にすること。
-
-- 最適化、バグ修正、ＱＯＬ機能を改善すること。
-
-**目標ではない**
-
-- 某ゲームを再現すること。
-
-## IssueとPull Request投稿上の注意 （重要）
-
-Issue/Pull Requestへ投稿を送ってくれてありがとうございます、大変助かります。
-
-- 投稿内容は**必ず**フランス及び日本の著作権規則に従ってください。
-
-- **重要** ：Issueを提供したら、リリースバージョンと再現方法を述べてください。クラッシュの場合、OpenTaiko.logの内容をご添付ください。
-
-- CLang言語翻訳を追加して欲しい場合は予めDiscordでご連絡ください.
-
-### 提案について
-
-特別な機能の実装が希望ならDiscordでご連絡ください.
-
-提案を気に入れば実装する事は可能です。
-
-- **重要** ： 「こういうUI・UXのパートを本家っぽく実装してください」のような提案は基本的に拒否しております。
-
-## スペシャルサンクス
-
-> * [Takkkom/Major OpenTaiko features (1080p support, AI Battle mode, 5P mode and so on)](https://github.com/Takkkom)
-> * [AkiraChnl/OpenTaiko Icon](https://github.com/AkiraChnl)(@akirach_jp)
-> * [Reichisama/OpenTaiko 0.6.0 Icon](https://twitter.com/himikoreichi135)(@himikoreichi135)
-> * [cien/OpenTaiko Logo/Various Default Skin Assets](https://twitter.com/CienpixeL)(@CienpixeL)
-> * [funnym0th/OpenTaiko Spanish Translation](https://github.com/funnym0th) (@funnym0th)
-> * [basketballsmash/English README Translation](https://twitter.com/basketballsmash)(@basketballsmash)
-> * [Meowgister/OpenTaiko English Translation](https://www.youtube.com/channel/UCDi5puZaJLMUA6OgIAb7rmQ)
-> * [WHMHammer/OpenTaiko Chinese Translation](https://github.com/whmhammer)(@WHMHammer)
-> * [Expédic Habbet/OpenTaiko Chinese and Spanish Text Assistance, Russian Text](https://github.com/ExpedicHabbet)(@ExpedicHabbet)
-> * [Aioilight/TJAPlayer3](https://github.com/aioilight/TJAPlayer3)(@aioilight)
-> * [TwoPointZero/TJAPlayer3](https://github.com/twopointzero/TJAPlayer3)(@twopointzero)
-> * [KabanFriends/TJAPlayer3](https://github.com/KabanFriends/TJAPlayer3/tree/features)(@KabanFriends)
-> * [Mr-Ojii/TJAPlayer3-f](https://github.com/Mr-Ojii/TJAPlayer3-f)(@Mr-Ojii)
-> * [Akasoko/TJAPlayer3](https://github.com/Akasoko-Master/TJAPlayer3)(@AkasokoR)
-> * [FROM/DTXMaina](https://github.com/DTXMania)(@DTXMania)
-> * [Kairera0467/TJAP2fPC](https://github.com/kairera0467/TJAP2fPC)(@Kairera0467)
-> * [touhourenren/TJAPlayer3-Develop-Rewrite](https://github.com/touhourenren)
+[MIT ライセンス](LICENSE) · [第三者ライセンスと開発協力者](THIRD_PARTY_NOTICES.md) · [FFmpeg ソースコード（LGPL 2.1 以降）](https://github.com/aiexr/VRTaiko/releases/latest/download/FFmpeg-source.zip) · [OpenTaiko 日本語版 README](https://github.com/0auBSQ/OpenTaiko/blob/332fe3e4163e90e0273cb876fcaa0b7e3bda7c3f/README-JA.md)
