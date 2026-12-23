@@ -4,8 +4,6 @@ Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest with a drums
 
 [![Arcade gameplay on Quest 3 showing a 105-hit combo in twinkle night](Quest/screenshots/quest-preview.webp)][gameplay]
 
-[Watch all three views on Quest 3][gameplay] · 33 seconds · Silent MP4
-
 [gameplay]: https://github.com/aiexr/VRTaiko/raw/refs/heads/main/Quest/screenshots/quest-gameplay.mp4
 
 ## Install on Quest
