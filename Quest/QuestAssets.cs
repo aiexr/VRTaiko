@@ -10,7 +10,7 @@ internal static class QuestAssets {
 	internal const string JournalName = ".quest-extracting";
 	private const string SaveTemplate = "__init__/Saves.db3";
 
-	// Update only unmodified factory scripts shipped through 0.7.2.
+	// Only replace known factory scripts. Preserve player edits across upgrades.
 	private static bool IsStockScript(string rel, string path) {
 		var hash = rel switch {
 			"System/Matsuri/Modules/Stages/songs/Script.lua" => "3216BA54B63C105BCC6B917431ED713FCE0A36D5CE6B77C07E33A80A36D29979",
@@ -20,7 +20,9 @@ internal static class QuestAssets {
 		};
 		if (hash == null) return false;
 		using var input = File.OpenRead(path);
-		return Convert.ToHexString(SHA256.HashData(input)) == hash;
+		var installed = Convert.ToHexString(SHA256.HashData(input));
+		return installed == hash || (rel == "System/Matsuri/Modules/ROActivities/config_ui/Script.lua" &&
+			installed == "EC53FAC3F860E057468D7A574A91C07FE7D6E71576F64C15245ECA420D7366E0");
 	}
 
 	// A single writer extracts the index in order. Record the path before creating a

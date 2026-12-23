@@ -107,7 +107,7 @@ void Drum::resetTracking()
     tick = false;
     direction = None;
     syncControls = true;
-    repeat = 0;
+    adjustment = {};
 }
 
 void Drum::update(Input next, float dt)
@@ -132,7 +132,7 @@ void Drum::update(Input next, float dt)
     }
     float magnitude = std::max(std::abs(next.x),std::abs(next.y));
     Key move = None;
-    if (magnitude < .35f) { direction = None; repeat = 0; }
+    if (magnitude < .35f) direction = None;
     if (magnitude > .65f && direction == None)
     {
         direction = std::abs(next.x) > std::abs(next.y) ? (next.x>0 ? Right : Left)
@@ -140,6 +140,7 @@ void Drum::update(Input next, float dt)
         if (!syncControls) move = direction;
     }
     SetupPointer click;
+    int clickHand=-1;
     for (int h=0; h<2; ++h)
     {
         screenPointers[h] = menu && !pitch.editing && !openOrReset
@@ -152,22 +153,25 @@ void Drum::update(Input next, float dt)
         }
         pointers[h] = pitch.editing ? SetupPointer::aim(next.hands[h]) : SetupPointer{};
         if (!syncControls && !openOrReset && !ok && !back && next.trigger[h] && !input.trigger[h]
-            && click.action==Action::None) click=pointers[h];
+            && click.action==Action::None)
+        {
+            click=pointers[h];
+            clickHand=h;
+        }
     }
     input = next;
     syncControls = false;
     bool consume = pitch.editing || openOrReset;
     if (consume)
     {
-        // Ignore simultaneous gameplay controls on entry. Repeat only a tilt
-        // begun inside the editor, and never carry it into gameplay.
+        // Only repeat an adjustment begun here, while still on the same control.
         int step = 0;
         int rowMove = move==Down ? 1 : move==UpArrow ? -1 : 0;
         if (click.action!=Action::None)
         {
-            repeat = 0;
             rowMove = click.row<0 ? 0 : click.row-pitch.row;
             step = click.action==Action::More ? 1 : click.action==Action::Less ? -1 : 0;
+            adjustment = {step,clickHand};
             ok = click.action==Action::Save;
             back = click.action==Action::Cancel;
             openOrReset = click.action==Action::Reset;
@@ -177,15 +181,29 @@ void Drum::update(Input next, float dt)
             if (move == Left || move == Right)
             {
                 step = move == Right ? 1 : -1;
-                repeat = .45f;
+                adjustment = {step};
             }
-            else if (repeat > 0 && (direction == Right ? next.x : -next.x) > .65f)
+            else if (adjustment.step)
             {
-                repeat -= dt;
-                if (repeat <= 0) { step = direction == Right ? 1 : -1; repeat = .10f; }
+                int h=adjustment.hand;
+                bool held=h<0 ? next.x*adjustment.step>.65f :
+                    next.trigger[h] && pointers[h].row==pitch.row &&
+                    pointers[h].action==(adjustment.step>0 ? Action::More : Action::Less);
+                if (!held || rowMove || !(dt>0 && dt<=.08f)) adjustment={};
+                else
+                {
+                    adjustment.delay-=dt;
+                    while (adjustment.delay<=0)
+                    {
+                        step+=adjustment.step;
+                        // Fine steps first, then 25 degrees/s or 50 cm/s.
+                        ++adjustment.repeats;
+                        adjustment.delay+=adjustment.repeats<6 ? .10f : pitch.row==0 ? .04f : .02f;
+                    }
+                }
             }
         }
-        else repeat = 0;
+        else adjustment = {};
         pitch.adjust(openOrReset,ok,back,step,openOrReset ? 0 : rowMove);
         strokes[0] = strokes[1] = {};
         flash[0] = flash[1] = 0;

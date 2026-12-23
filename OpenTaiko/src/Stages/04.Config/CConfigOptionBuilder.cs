@@ -17,6 +17,26 @@ public static class CConfigOptionBuilder {
 	// Set by the iOS host to open the native touch drum shape editor.
 	public static Action? iOSTouchShapeEditor;
 	internal static Action<bool>? PickOsu;
+	internal static Func<CLuaConfigOption?>? QuestRefreshRate;
+
+	internal static CLuaConfigOption? RefreshRateChoice(float[] supported, float saved, Func<float, bool> request) {
+		// OpenXR reserves zero for the runtime's preferred rate. Keep the exact
+		// enumerated floats for requests, even when their labels are rounded.
+		var rates = new List<float> { 0 };
+		foreach (float rate in supported)
+			if (float.IsFinite(rate) && rate > 0 && !rates.Contains(rate)) rates.Add(rate);
+		if (rates.Count == 1) return null;
+		rates.Sort();
+		var labels = rates.ConvertAll(rate => rate == 0 ? "Auto" : $"{rate:0.##} Hz").ToArray();
+		int selected = Math.Max(0, rates.IndexOf(saved));
+		CLuaConfigOption? option = null;
+		option = CLuaConfigOption.Choice_("System", "Display", "Refresh rate", "", labels, selected, index => {
+			if (index == selected) return;
+			if (request(rates[index])) selected = index;
+			else option!.SetIndex(selected);
+		});
+		return option;
+	}
 
 	// Settings strings come from the global game translations (Lang/*/lang.json). Anything NOT defined there
 	// (e.g. settings strings authored per-skin) falls back to the active skin's theme translations
@@ -136,8 +156,10 @@ public static class CConfigOptionBuilder {
 			O.Add(CLuaConfigOption.Choice_(SYS, secDisplay,L("SETTINGS_SYSTEM_RESOLUTION"), L("SETTINGS_SYSTEM_RESOLUTION_DESC"),
 				labels, cur, idx => { idx = Math.Clamp(idx, 0, res.Count - 1); cfg.fRenderScale = (float)res[idx].val; }));
 		}
-		// One framerate control per platform: iOS caps FPS (60 vs the display's max), desktop toggles VSync.
-		if (OperatingSystem.IsIOS() || OperatingSystem.IsAndroid())
+		// Quest uses OpenXR frame pacing. Hide the phone cap even if rates are unavailable.
+		if (QuestRefreshRate is { } refreshRate) {
+			if (refreshRate() is { } option) O.Add(option);
+		} else if (OperatingSystem.IsIOS() || OperatingSystem.IsAndroid())
 			O.Add(CLuaConfigOption.Choice_(SYS, secDisplay,L("SETTINGS_SYSTEM_FRAMERATE"), L("SETTINGS_SYSTEM_FRAMERATE_DESC"),
 				new[] { "60 FPS", "Unlimited" }, cfg.biOSUnlimitedFrameRate ? 1 : 0,
 				idx => cfg.biOSUnlimitedFrameRate = idx == 1));

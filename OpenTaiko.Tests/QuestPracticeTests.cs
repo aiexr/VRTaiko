@@ -8,6 +8,64 @@ namespace OpenTaikoTests;
 
 public class QuestPracticeTests {
 	[Fact]
+	public void DisplayChoicesUseSupportedRatesAndRejectFailedRequests() {
+		Assert.Null(CConfigOptionBuilder.RefreshRateChoice([], 90, _ => true));
+		float requested = -1;
+		var option = CConfigOptionBuilder.RefreshRateChoice([90, 72, 80, 90], 120, rate => {
+			requested = rate;
+			return rate != 80;
+		})!;
+		Assert.Equal(new[] { "Auto", "72 Hz", "80 Hz", "90 Hz" }, option.Choices);
+		Assert.Equal("Auto", option.Display());
+		option.SetIndex(1);
+		Assert.Equal(72, requested);
+		option.SetIndex(2);
+		Assert.Equal(80, requested);
+		Assert.Equal("72 Hz", option.Display());
+		option.SetIndex(0);
+		Assert.Equal(0, requested);
+	}
+
+	[Fact]
+	public void DisplayRowAcceptsStickAndLaserAtTheSamePosition() {
+		string modules = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+			"../../../../Quest/Skin/System/Matsuri/Modules"));
+		using var lua = new Lua();
+		lua["modules"] = modules;
+		float requested = -1;
+		lua["rate"] = CConfigOptionBuilder.RefreshRateChoice([72, 80, 90, 120], 90, hz => {
+			requested = hz;
+			return true;
+		});
+		lua.DoString("""
+			package.path = modules.."/Lib/?.lua;"..package.path
+			local ui = require("harbor")
+			ui.load, ui.sound, ui.backdrop, ui.sprite, ui.text = function() end,function() end,function() end,function() end,function() end
+			function ui.row(x,y,w,name,active,value)
+			    if name=="Refresh rate" then rateY=y; shown=value end
+			end
+			LANG = {GetString=function(_,k) return k end}
+			INPUT = {KeyboardPressed=function(_,k) return key==k end,Pressed=function() return false end,
+			         CabinetClick=function() return pixel or 0 end}
+			""");
+		lua.DoFile(Path.Combine(modules, "ROActivities/config_ui/Script.lua"));
+		lua.DoString("""
+			activate({Options={Count=2,[0]={Name="Import .osz",Kind="Action"},[1]=rate}})
+			draw()
+			assert(shown=="<  90 Hz  >")
+			pixel=rateY*1280+646
+			update()
+			draw()
+			assert(shown=="<  120 Hz  >")
+			""");
+		Assert.Equal(120, requested);
+		lua.DoString("pixel=0; key='RightArrow'; update()");
+		Assert.Equal(0, requested);
+		lua.DoString("key='LeftArrow'; update()");
+		Assert.Equal(120, requested);
+	}
+
+	[Fact]
 	public void ScrollSpeedPersistsPerDifficultyUntilReplacedForAllCharts() {
 		string path = Path.GetTempFileName();
 		try {

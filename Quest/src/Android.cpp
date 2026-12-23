@@ -5,6 +5,7 @@
 #include <android_native_app_glue.h>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 #include <chrono>
 #include <memory>
@@ -25,6 +26,17 @@ static XrPath path(XrInstance instance, const char* name)
     XrPath value;
     XR(xrStringToPath(instance,name,&value));
     return value;
+}
+
+static bool supportsRefreshRate()
+{
+    uint32_t count=0;
+    if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr,0,&count,nullptr))) return false;
+    std::vector<XrExtensionProperties> extensions(count,{XR_TYPE_EXTENSION_PROPERTIES});
+    if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr,count,&count,extensions.data()))) return false;
+    for (const auto& extension : extensions)
+        if (std::strcmp(extension.extensionName,XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)==0) return true;
+    return false;
 }
 
 struct Controls
@@ -145,6 +157,9 @@ class App
     XrSpace local{};
     XrPosef origin = Identity;
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
+    PFN_xrEnumerateDisplayRefreshRatesFB enumerateRates{};
+    PFN_xrRequestDisplayRefreshRateFB requestRate{};
+    float preferredRate=0;
     bool hapticError[2]{};
     bool running = false, anchored = false, exit = false;
     Controls controls;
@@ -175,10 +190,16 @@ class App
                 pause();
                 anchored = false;
             }
+            if (event.type == XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB)
+            {
+                LOG("Display now %.2f Hz",reinterpret_cast<XrEventDataDisplayRefreshRateChangedFB*>(&event)->toDisplayRefreshRate);
+                continue;
+            }
             if (event.type != XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
             state = reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
             LOG("OpenXR state %d",state);
             if (state != XR_SESSION_STATE_FOCUSED) pause();
+            else if (preferredRate>0) setRefreshRate(preferredRate);
             if (state == XR_SESSION_STATE_READY)
             {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
@@ -268,6 +289,30 @@ class App
 public:
     explicit App(const char* filesDir) : game(filesDir) {}
 
+    int refreshRates(uint32_t capacity, float* rates) const
+    {
+        uint32_t count=0;
+        if (!enumerateRates || !requestRate || XR_FAILED(enumerateRates(session,capacity,&count,rates))) return 0;
+        return static_cast<int>(count);
+    }
+
+    bool setRefreshRate(float hz)
+    {
+        if (!requestRate) return false;
+        // The host restores preferences before the session has focus.
+        if (state==XR_SESSION_STATE_FOCUSED)
+        {
+            XrResult result=requestRate(session,hz);
+            if (XR_FAILED(result))
+            {
+                LOG("Display request %.2f Hz failed: %d",hz,result);
+                return false;
+            }
+        }
+        preferredRate=hz;
+        return true;
+    }
+
     void initialize(JavaVM* vm, jobject activity, AAssetManager* assets)
     {
         PFN_xrInitializeLoaderKHR initialize = nullptr;
@@ -276,14 +321,23 @@ public:
         XrLoaderInitInfoAndroidKHR loader{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR,nullptr,vm,activity};
         XR(initialize(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)));
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR,nullptr,vm,activity};
+        bool refresh=supportsRefreshRate();
         const char* extensions[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
-                                    XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
+                                    XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
+                                    XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME};
         XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO,&android};
         info.applicationInfo.apiVersion = XR_MAKE_VERSION(1,0,34);
         std::snprintf(info.applicationInfo.applicationName,sizeof(info.applicationInfo.applicationName),"VRTaiko");
-        info.enabledExtensionCount = 2;
+        info.enabledExtensionCount = refresh ? 3 : 2;
         info.enabledExtensionNames = extensions;
         XR(xrCreateInstance(&info,&instance));
+        if (refresh)
+        {
+            xrGetInstanceProcAddr(instance,"xrEnumerateDisplayRefreshRatesFB",
+                                  reinterpret_cast<PFN_xrVoidFunction*>(&enumerateRates));
+            xrGetInstanceProcAddr(instance,"xrRequestDisplayRefreshRateFB",
+                                  reinterpret_cast<PFN_xrVoidFunction*>(&requestRate));
+        }
         XrSystemId system;
         XrSystemGetInfo get{XR_TYPE_SYSTEM_GET_INFO,nullptr,XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
         XR(xrGetSystem(instance,&get,&system));
@@ -414,6 +468,16 @@ extern "C" vr::App* quest_create(JNIEnv* env, jobject activity, jobject assets, 
         return app.release();
     }
     catch (const std::exception& e) { LOG("%s",e.what()); return nullptr; }
+}
+
+extern "C" int quest_refresh_rates(vr::App* app, uint32_t capacity, float* rates)
+{
+    return app->refreshRates(capacity,rates);
+}
+
+extern "C" int quest_set_refresh_rate(vr::App* app, float hz)
+{
+    return app->setRefreshRate(hz) ? 1 : 0;
 }
 
 extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect, int score, int combo, int menu,

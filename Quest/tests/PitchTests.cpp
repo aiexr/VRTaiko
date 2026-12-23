@@ -51,10 +51,10 @@ static void preview(const char* dir)
     Scene scene;
     for (int sign : {-1,1})
     {
-        for (int i=0; i<=31; ++i)
+        for (int i=0; i<=91; ++i)
         {
             if (i) steps(game,next,sign);
-            int angle=sign*std::min(i,30);
+            int angle=sign*std::min(i,90);
             assert(game.pitch.degrees()==angle);
             double radians=angle*3.141592653589793/180;
             Point delta{0,float(.34*std::sin(radians)),float(-.34*std::cos(radians))};
@@ -142,7 +142,7 @@ static void strikes(const char* dir, int angle, float x, int hand, float lift, b
 static void preferences(const char* dir)
 {
     auto path=fs::path(dir)/"stick-pitch";
-    for (auto bad : {"","31","-31","7deg","1.0","9999999999999","5 3","5 11 0","5 0 -11","5 1 2x"})
+    for (auto bad : {"","91","-91","7deg","1.0","9999999999999","5 3","5 201 0","5 -201 0","5 0 -201","5 0 201","5 1 2x"})
     {
         std::ofstream(path) << bad;
         assert(Drum(dir).pitch.degrees()==0);
@@ -221,11 +221,11 @@ static void placement(const char* dir)
     steps(game,{},14);
     select(-1);
     steps(game,{},-12);
-    assert(game.pitch.height()==10 && game.pitch.distance()==-10);
+    assert(game.pitch.height()==14 && game.pitch.distance()==-12);
     press(game,{},&Input::pitch);
-    assert(game.pitch.height()==10 && game.pitch.distance()==0);
-    steps(game,{},-5);
-    Point center=Head+Point{0,.10f,.05f};
+    assert(game.pitch.height()==14 && game.pitch.distance()==0);
+    steps(game,{},-25);
+    Point center=Head+Point{0,.14f,.25f};
     assert(near(game.pitch.head(),center));
     assert(near(Drum(dir).pitch.head(),Head));
     press(game,{},&Input::ok);
@@ -235,7 +235,7 @@ static void placement(const char* dir)
     select(-1);
     select(1);
     steps(game,{},-4);
-    assert(game.pitch.height()==6 && game.pitch.distance()==-5);
+    assert(game.pitch.height()==10 && game.pitch.distance()==-25);
     press(game,{},&Input::back);
     assert(near(game.pitch.head(),center));
 
@@ -252,6 +252,77 @@ static void placement(const char* dir)
         game.update(input,.01f);
     }
     assert(game.keys[0]==F && game.keys[1]==J);
+}
+
+static void placementLimits(const char* dir)
+{
+    for (int sign : {-1,1})
+    {
+        std::ofstream(fs::path(dir)/"stick-pitch") << sign*90 << " 0 0";
+        Drum game(dir);
+        press(game,{},&Input::pitch);
+        for (int row : {1,2})
+        {
+            game.update({},.01f);
+            Input down;
+            down.y=-1;
+            game.update(down,.01f);
+            steps(game,{},sign*201);
+            assert(game.pitch.row==row);
+            assert((row==1 ? game.pitch.height() : game.pitch.distance())==sign*200);
+        }
+        press(game,{},&Input::ok);
+        Drum restored(dir);
+        Point center=Head+Point{0,2.f*sign,-2.f*sign};
+        assert(restored.pitch.degrees()==90*sign);
+        assert(near(restored.pitch.head(),center));
+        LaneNote note{0,0,1};
+        restored.track={View::Forward,&note,1};
+        restored.score=0;
+        Scene scene;
+        scene.draw(restored,16.f/9);
+        assert(std::any_of(scene.vertices.begin(),scene.vertices.end(),[&](Vertex v) {
+            Point delta=v.position-center;
+            return v.r==255 && v.g==84 && v.b==62 && std::abs(delta.x)<.001f &&
+                std::abs(dot(delta,Up))<.001f && dot(delta,Normal)>0 && dot(delta,Normal)<.012f;
+        }));
+        // Counter-rotate the controllers so the sticks point forward at both limits.
+        for (float lift : {.04f,-.01f})
+        {
+            auto input=contact(.23f,lift,lift,0);
+            for (auto& hand : input.hands)
+            {
+                hand.grip=hand.grip+(center-Head);
+                hand.aim={-sign*.70710678f,0,0,.70710678f};
+            }
+            restored.update(input,.01f);
+        }
+        assert(restored.keys[0]==D && restored.keys[1]==K);
+    }
+}
+
+static void holdPlacement()
+{
+    Drum game;
+    press(game,{},&Input::pitch);
+    Input laser;
+    laser.hands[0]={{SetupPointer::plusX,SetupPointer::rowY(1),-.25f},{},true};
+    laser.trigger[0]=true;
+    for (int i=0; i<35; ++i) game.update(laser,.01f);
+    assert(game.pitch.height()==1);
+    for (int i=0; i<165; ++i) game.update(laser,.01f);
+    int height=game.pitch.height();
+    assert(height>=55 && height<=60);
+    laser.hands[0].grip.y=SetupPointer::rowY(2);
+    for (int i=0; i<75; ++i) game.update(laser,.01f);
+    assert(game.pitch.height()==height && game.pitch.distance()==0);
+    Input tilt;
+    tilt.x=-1;
+    for (int i=0; i<200; ++i) game.update(tilt,.01f);
+    assert(game.pitch.height()==0);
+    game.resetTracking();
+    for (int i=0; i<100; ++i) game.update(tilt,.01f);
+    assert(game.pitch.height()==0);
 }
 
 static void laser(const char* dir)
@@ -277,8 +348,12 @@ static void laser(const char* dir)
     game.update(input,.01f);
     assert(game.pitch.degrees()==0); // Held during entry.
     click(1,P::plusX,P::rowY(0));
-    for (int i=0; i<60; ++i) game.update(input,.01f);
+    for (int i=0; i<30; ++i) game.update(input,.01f);
     assert(game.pitch.degrees()==1 && game.pointers[1].action==Action::More);
+    for (int i=0; i<500; ++i) game.update(input,.01f);
+    assert(game.pitch.degrees()==90 && game.pointers[1].action==Action::More);
+    click(1,P::actionX(2),P::actionY);
+    click(1,P::plusX,P::rowY(0));
     click(0,P::minusX,P::rowY(2));
     assert(game.pitch.row==2 && game.pitch.distance()==-1);
     click(1,P::plusX,P::rowY(1));
@@ -309,6 +384,8 @@ int main()
     preview(dir.c_str());
     preferences(dir.c_str());
     placement(dir.c_str());
+    placementLimits(dir.c_str());
+    holdPlacement();
     laser(dir.c_str());
     for (int angle : {-30,0,30})
         for (float x : {.06f,.23f,.30f})

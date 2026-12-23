@@ -71,13 +71,14 @@ struct SetupPointer
 
 class StickPitch
 {
+    // Degrees for the stick, centimetres for both offsets from Head.
+    static constexpr std::array<int,3> limits{90,200,200};
     std::string path;
     std::array<int,3> saved{}, values{};
     Point offset{0,0,-.34f};
     void preview();
     bool save() const;
 public:
-    static constexpr int Limit=30;
     bool editing=false, saveFailed=false;
     explicit StickPitch(const char* filesDir);
     int row=0;
@@ -130,7 +131,10 @@ struct Drum
     bool menu=false;
     Stroke strokes[2];
     bool syncControls=false;
-    float repeat=0;
+    struct Adjustment {
+        int step=0, hand=-1, repeats=0;
+        float delay=.45f;
+    } adjustment;
     Key direction=None;
     std::array<Key,4> keys{};
     std::array<Pulse,2> pulses{};

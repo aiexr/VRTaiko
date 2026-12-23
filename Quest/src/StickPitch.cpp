@@ -44,7 +44,7 @@ StickPitch::StickPitch(const char* filesDir)
     for (int i=0; i<3; ++i)
     {
         auto result = std::from_chars(cursor,end,loaded[i]);
-        int limit = i==0 ? Limit : 10;
+        int limit = limits[i];
         if (result.ec != std::errc{} || loaded[i]<-limit || loaded[i]>limit) return;
         cursor = result.ptr;
         if (cursor == end && i==0) break;
@@ -97,7 +97,7 @@ void StickPitch::adjust(bool reset, bool apply, bool cancel, int step, int move)
         row = std::clamp(row+move,0,2);
         if (reset || step)
         {
-            int limit = row==0 ? Limit : 10;
+            int limit = limits[row];
             values[row] = reset ? 0 : std::clamp(values[row]+step,-limit,limit);
             preview();
         }

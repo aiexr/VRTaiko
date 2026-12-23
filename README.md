@@ -26,6 +26,8 @@ Tap the heart to save a song to **Favorites**. **Recent** shows the last songs y
 
 You can also browse with the left thumbstick and select with **A**. Press **B** to go back or pause, **Y** to recenter and **X** for [drum setup](Quest/README.md#drum-setup).
 
+Choose **Settings → Refresh rate** to set the headset display rate. **Auto** lets the headset decide.
+
 ## Choose a view
 
 Leave **Arcade mode** checked for the rooftop cabinet. Uncheck it on the title screen to play with 3D notes.

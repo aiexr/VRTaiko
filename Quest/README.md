@@ -245,11 +245,20 @@ to a separate location before changing the installation. Verify the backup.
 Do not clear app data, uninstall or delete the app's files to troubleshoot a
 stall. If storage is inaccessible, restore access before attempting a backup.
 
+## Display
+
+In **Settings → Refresh rate**, choose **Auto** to let the headset decide, or pick
+a rate supported by your headset. Quest 3 typically offers 72, 80, 90 and 120 Hz.
+The game remembers your selection. The headset can override the request, and
+the game's frame rate can be lower than the display rate.
+
 ## Drum setup
 
 Press **X** before starting a song. Aim either controller at **+** or **−**
-and squeeze its trigger. Stick angle ranges from −30° to +30°. Height and
-distance each allow 10 cm of adjustment in either direction.
+and squeeze its trigger. Stick angle ranges from −90° to +90°. Drum height
+and distance each range from −200 to +200 cm relative to the default position.
+Positive values raise the drum or move it farther away. Tap for 1° or 1 cm.
+Hold the trigger or thumbstick to move faster.
 
 **A** saves, **B** cancels and **X** resets the selected row. The two apps
 save settings separately. Setup blocks strikes and menu input while the song
@@ -259,10 +268,11 @@ keeps playing.
 
 Run these checks on a headset in each build.
 
-- [ ] Aim with either hand. Confirm one change per trigger pull, including on
-  unselected rows. Check the three footer buttons and that hits follow the drum.
+- [ ] Aim with either hand. Confirm one change per tap, including on unselected
+  rows. Hold a height or distance button until it speeds up, then aim away to
+  stop. Check the three footer buttons and that hits follow the drum.
 
-- [ ] At 0°, both sticks match their original orientation. Check −30°, +30°
+- [ ] At 0°, both sticks match their original orientation. Check −90°, +90°
   and intermediate angles. Each adjustment changes pitch by 1° without wrapping
   at the limits. Both hands tilt in the same direction.
 - [ ] With each hand at neutral and both limits, strike the upper and lower
@@ -292,13 +302,13 @@ rotation and the grip at the origin, expect:
 
 | Requested pitch | Effective pitch | Tip (X, Y, Z), mm |
 | --- | --- | --- |
-| −31° adjustment | −30° | (0, −170, −294.449) |
+| −91° adjustment | −90° | (0, −340, 0) |
 | −30° | −30° | (0, −170, −294.449) |
 | −1° | −1° | (0, −5.934, −339.948) |
 | 0° | 0° | (0, 0, −340) |
 | +1° | +1° | (0, 5.934, −339.948) |
 | +30° | +30° | (0, 170, −294.449) |
-| +31° adjustment | +30° | (0, 170, −294.449) |
+| +91° adjustment | +90° | (0, 340, 0) |
 | Reset from either limit | 0° | (0, 0, −340) |
 
 For every pose, compare the rendered endpoint and collision tip in the same

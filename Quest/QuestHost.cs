@@ -19,6 +19,10 @@ internal sealed class QuestHost : IDisposable {
 	private static extern InstallCommand quest_install_frame(nint app, InstallPhase phase, int percent);
 	[DllImport("taikoxr")]
 	private static extern void quest_destroy(nint app);
+	[DllImport("taikoxr")]
+	private static extern int quest_refresh_rates(nint app, int capacity, [Out] float[]? rates);
+	[DllImport("taikoxr")]
+	private static extern int quest_set_refresh_rate(nint app, float hz);
 
 	public InstallCommand PresentInstallation(InstallPhase phase, int percent) => quest_install_frame(_app, phase, percent);
 
@@ -49,6 +53,25 @@ internal sealed class QuestHost : IDisposable {
 			"OpenXR initialization failed: quest_create returned a null handle. " +
 			"Check the OpenTaikoVR log in Android logcat for the native error. " +
 			"Verify the Quest host APK is running on a headset with an available OpenXR runtime.");
+		ConfigureDisplay(activity);
+	}
+
+	private void ConfigureDisplay(Activity activity) {
+		const string key = "refreshHz";
+		var prefs = activity.GetSharedPreferences("display", global::Android.Content.FileCreationMode.Private)!;
+		var rates = new float[quest_refresh_rates(_app, 0, null)];
+		if (rates.Length > 0 && quest_refresh_rates(_app, rates.Length, rates) != rates.Length)
+			rates = [];
+		float preferred = prefs.GetFloat(key, 0);
+		if (preferred > 0 && Array.IndexOf(rates, preferred) >= 0)
+			quest_set_refresh_rate(_app, preferred);
+
+		CConfigOptionBuilder.QuestRefreshRate = () => CConfigOptionBuilder.RefreshRateChoice(rates, preferred, hz => {
+			if (_app == 0 || quest_set_refresh_rate(_app, hz) == 0) return false;
+			preferred = hz;
+			prefs.Edit()!.PutFloat(key, hz)!.Apply();
+			return true;
+		});
 	}
 
 	public bool Present(int texture, float aspect, CInputKeyboard_Android keyboard) {
@@ -81,6 +104,7 @@ internal sealed class QuestHost : IDisposable {
 	}
 
 	public void Dispose() {
+		CConfigOptionBuilder.QuestRefreshRate = null;
 		if (_app != 0) quest_destroy(_app);
 		_app = 0;
 	}

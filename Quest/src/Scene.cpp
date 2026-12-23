@@ -542,8 +542,10 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
         if (g.installation!=InstallPhase::Off) return;
     }
     Point head=g.pitch.head();
-    float lift=(head.y-Head.y)*.5f;
-    box({0,-1.24f+lift,head.z-.27f},{.195f,.31f+lift,.24f},0x562b22);
+    constexpr float floorY=-1.55f;
+    float standTop=head.y-.45f;
+    if (standTop>floorY)
+        box({0,(standTop+floorY)*.5f,head.z-.27f},{.195f,(standTop-floorY)*.5f,.24f},0x562b22);
     // Recess the barrel under the collar so their side faces never coincide.
     cylinder(head-Normal*.54f,head-Normal*.04f,Rim-.004f,0xbb4b24,64);
     cylinder(head-Normal*.06f,head,Rim,0x7d331d,64);
