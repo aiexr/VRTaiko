@@ -2,11 +2,15 @@
 
 Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest with a drumstick in each hand. Hit anywhere on the cream head for red notes (Don) or the blue rim for blue notes (Ka). The front half of either stick counts.
 
-![Rooftop on Normal with the Matsuri skin](Quest/screenshots/gameplay.png)
+[![Arcade gameplay on Quest 3 showing a 105-hit combo in twinkle night](Quest/screenshots/quest-preview.webp)][gameplay]
+
+[Watch all three views on Quest 3][gameplay] · 33 seconds · Silent MP4
+
+[gameplay]: https://github.com/aiexr/VRTaiko/raw/refs/heads/main/Quest/screenshots/quest-gameplay.mp4
 
 ## Install on Quest
 
-This independent, experimental port targets Quest 2, Pro, 3 and 3S. We’ve verified startup and song discovery on Quest 3. Full gameplay testing is still pending.
+VRTaiko is an independent, experimental port. All three views have been tested on Quest 3. Quest 2, Pro and 3S are unverified.
 
 There’s no public APK yet. [Download the source](https://github.com/aiexr/VRTaiko/archive/refs/heads/main.zip) and follow the [macOS build guide](Quest/README.md#build-the-game). Enable [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect the headset by USB and approve debugging.
 
