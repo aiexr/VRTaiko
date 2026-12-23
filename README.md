@@ -6,28 +6,30 @@ Play [OpenTaiko](https://github.com/0auBSQ/OpenTaiko) on Meta Quest using your c
 <a href="https://github.com/aiexr/VRTaiko/raw/refs/heads/main/Quest/screenshots/toward-you.mp4"><img src="Quest/screenshots/toward-you.webp" width="32%" alt="Notes coming toward the drum"></a>
 <a href="https://github.com/aiexr/VRTaiko/raw/refs/heads/main/Quest/screenshots/right-to-left.mp4"><img src="Quest/screenshots/right-to-left.webp" width="32%" alt="Notes moving right to left in 3D"></a>
 
-Turn off **Arcade mode** on the title screen to play without the cabinet. Choose **Toward you** to hit notes as they reach the drum, or **Right to left** for a horizontal track.
-
 ## Install on Quest
 
-This unofficial port runs on standalone Quest 3. Quest 2, Pro and 3S are untested.
+[Download VRTaiko.apk](https://github.com/aiexr/VRTaiko/releases/latest/download/VRTaiko.apk) · [Release notes](https://github.com/aiexr/VRTaiko/releases/latest)
 
-1. [Download the source](https://github.com/aiexr/VRTaiko/archive/refs/heads/main.zip) and [build the APK on macOS](Quest/README.md#build-the-game). There’s no public APK yet.
-2. Enable [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect your Quest over USB and allow USB debugging.
-3. Install `Quest/build/OpenTaiko-VR.apk` with SideQuest or run `adb install -r Quest/build/OpenTaiko-VR.apk` from the project folder.
-4. Open **Library → Unknown Sources → VRTaiko**.
+1. Enable [Developer Mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/), connect your Quest over USB and allow USB debugging.
+2. Install `VRTaiko.apk` with [SideQuest](https://sidequestvr.com/setup-howto) or run `adb install -r VRTaiko.apk` from your downloads folder.
+3. Open **Library → Unknown Sources → VRTaiko**.
+
+Tested on Quest 3. Quest 2, Pro and 3S are unverified.
 
 ### Update on Quest
 
-**Keep VRTaiko installed.** Quit the game and install the new APK over the old one to keep your songs, scores, favorites and settings. If Android reports a signature mismatch, use a build signed with the original key.
+Quit VRTaiko and [download the latest APK](https://github.com/aiexr/VRTaiko/releases/latest/download/VRTaiko.apk). Install it over the existing app with SideQuest or run `adb install -r VRTaiko.apk` from your downloads folder. This keeps your songs, scores, favorites and settings.
 
-## Play a song
+**Don’t uninstall or clear app data.** If Android reports a signature mismatch, stop and use an APK signed with the original key.
 
-Choose **Play** and try *Express*, *Rooftop* or *Undertow*. Scroll with either thumbstick or point and pull the trigger. Pick a difficulty on the right.
+## Features
 
-Hit the drumhead for red notes (Don) and the rim for blue notes (Ka). Either hand works. Press **X** to [adjust the drum and sticks](Quest/README.md#drum-setup) or **Y** to recenter.
-
-Press **Menu** during a song to change how fast the notes scroll. To slow down the music, choose **Practice** from song select. Pick a starting point on the timeline and set the playback speed from 50% to 150%.
+- Arcade, Toward you and Right to left views
+- Adjustable note speed per chart or for all songs
+- Practice from any point at 50–150% playback speed
+- [Adjustable drum position, stick angle and player height](Quest/README.md#drum-setup)
+- Favorites, recently played songs and a saved position in each folder
+- Three included songs with Easy and Normal charts
 
 ## Add songs
 
@@ -37,7 +39,7 @@ For osu!taiko, choose **Import .osz** or **Import osu! folder** in **Settings**.
 
 After a USB transfer, choose **Settings → Reload songs**.
 
-[MIT license](LICENSE) · [Credits and third-party licenses](THIRD_PARTY_NOTICES.md)
+[Build from source](Quest/README.md#build-the-game) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg source (LGPL 2.1+)](https://github.com/aiexr/VRTaiko/releases/latest/download/FFmpeg-source.zip)
 
 ## LLM disclosure
 

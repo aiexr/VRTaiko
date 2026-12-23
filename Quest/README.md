@@ -25,7 +25,8 @@ match the pinned downloads. Review [third-party terms](../THIRD_PARTY_NOTICES.md
 adb install -r Quest/build/OpenTaiko-VR.apk
 ```
 
-The default arm64 build uses the local Android debug key. You can also install
+The default arm64 build uses your local Android debug key. It cannot update
+a signed [GitHub release](https://github.com/aiexr/VRTaiko/releases/latest). You can also install
 `Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
 **Unknown Sources**. For [updates](../README.md#update-on-quest), keep the same
 application ID and signing key. Run the install command above again, using
@@ -99,7 +100,12 @@ striking controller. Rim taps have a shorter pulse than head taps.
 
 `dev.opentaiko.quest` runs the Android game on the cabinet. First launch extracts
 the game data and [three starter songs](rooftop.py).
-See [Play a song](../README.md#play-a-song) for the menu path and song folder.
+Choose **Play** and scroll with either thumbstick or point and pull the trigger.
+Pick a difficulty on the right. Hit the drumhead for red notes (Don) and the rim
+for blue notes (Ka). Press **X** for drum setup, **Y** to recenter or **B** to pause.
+Use the left **Menu** button during play for note speed. In **Practice**, select a
+starting point on the timeline and adjust playback speed. See [Add songs](../README.md#add-songs) for imports.
+
 Arcade mode displays the game framebuffer. With Arcade mode off, the renderer
 uses OpenTaiko’s note positions and judgments to draw the track in 3D. Native Android text dialogs have no VR equivalent yet.
 
