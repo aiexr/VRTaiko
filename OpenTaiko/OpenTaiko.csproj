@@ -52,6 +52,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- GLSL sources of the 3D renderers, read through ShaderSources -->
+    <EmbeddedResource Include="src/Songs/Search/readings.tsv.gz" LogicalName="OpenTaiko.readings.tsv.gz" />
     <EmbeddedResource Include="src/Lua/3D/Shaders/*.vert;src/Lua/3D/Shaders/*.frag;src/Lua/3D/Shaders/*.comp" LogicalName="OpenTaiko.Shaders.%(Filename)%(Extension)" />
   </ItemGroup>
   <!-- lightningdb's targets add lmdb.dll as a plain file: same as above -->

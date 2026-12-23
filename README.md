@@ -16,6 +16,7 @@
 - Practice from any point at **50–150%** speed
 - [Adjustable drum position, stick angle and player height](Quest/README.md#drum-setup)
 - Favorites, recently played songs and a saved position in each folder
+- [Song search](Quest/README.md#song-search) by title, artist or difficulty, with romaji support for Japanese songs
 - Three songs with Easy and Normal charts
 
 ## Install on Quest

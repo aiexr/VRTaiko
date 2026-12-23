@@ -1,6 +1,10 @@
 # VRTaiko releases
 
-## [0.7.9](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.9)
+## [0.7.10](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.10)
+
+- Search folders, Favorites and Recent by title, artist or difficulty. Type Japanese names in romaji with the cabinet keyboard.
+
+## [0.7.9](https://github.com/aiexr/VRTaiko/tree/v0.7.9)
 
 - Scroll through songs with either thumbstick. Each folder remembers the last selection, even after you close the game.
 - See your combo beside the target in all three views. Balloon notes stay visible while you hit them.

@@ -27,6 +27,8 @@ The game APK includes the [OpenTaiko licenses](OpenTaiko/Licenses/) and [Android
 
 Noto Sans JP, Noto Sans KR and Source Han Sans SC are copyright 2014–2021 Adobe, [SIL Open Font License 1.1](Quest/licenses/Adobe-OFL.txt). Their notices ship beside the fonts in `assets/Lang/`.
 
+Japanese song search adapts the [USP VR](Quest/USC-LICENSE.md) romaji lookup. The [reading list](OpenTaiko/src/Songs/Search/build-readings.py) comes from [UniDic 2.1.2](https://clrd.ninjal.ac.jp/unidic/back_number.html), copyright 2011–2013 The UniDic Consortium ([BSD license](OpenTaiko/Licenses/UniDic.txt)).
+
 ### Audio and video
 
 - [BASS](https://www.un4seen.com/bass.html) is free for qualifying noncommercial use. VRTaiko is free, with no tips or advertising. BASSmix is free to use with BASS.

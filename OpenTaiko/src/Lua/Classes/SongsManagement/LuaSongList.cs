@@ -283,6 +283,12 @@ namespace OpenTaiko {
 		public List<LuaSongNode> GetFavorites() => Collection(OpenTaiko.Favorites.data.favorites[0]);
 		public List<LuaSongNode> GetRecentlyPlayed() => Collection(OpenTaiko.RecentlyPlayedSongs.data.recentlyplayedsongs[0].Reverse());
 
+		// Search the active folder recursively, or the already resolved Favorites/Recent list.
+		public LuaSongSearch CreateSearch(List<LuaSongNode>? collection) {
+			var songs = collection ?? FindAll(n => n.IsSong, _currentNode?.Parent ?? _root);
+			return new LuaSongSearch(songs.Where(song => !_settings.IsNodeExcludedAtExecution(song)));
+		}
+
 		public LuaSongNode? GetSongByUniqueId(string id) {
 			return this.FindFirst((node) => node.UniqueId == id, _root);
 		}

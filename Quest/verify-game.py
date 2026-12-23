@@ -76,6 +76,7 @@ with ZipFile(sys.argv[1]) as apk:
                 "System/Matsuri/Graphics/5_Game/5_Background/Normal/Up/Harbor/Script.lua",
                 "System/Matsuri/Modules/Transitions/song_loading/Script.lua",
                 "System/Matsuri/Modules/Lib/harbor.lua",
+                "System/Matsuri/Modules/Lib/songsearch.lua",
                 "System/Matsuri/Modules/ROActivities/popup_menu/Script.lua",
                 "System/Matsuri/Modules/ROActivities/note_speed/Script.lua",
                 "System/Matsuri/Modules/Transitions/default/Script.lua",

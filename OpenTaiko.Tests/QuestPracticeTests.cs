@@ -315,11 +315,11 @@ public class QuestPracticeTests {
 			    pixel=0
 			end
 			activate()
-			tap(640,64)
+			tap(501,64)
 			assert(favorites and not recent)
-			tap(978,64)
+			tap(779,64)
 			assert(recent)
-			tap(302,64)
+			tap(223,64)
 			played=false
 			tap(808,367)
 			tap(808,625)

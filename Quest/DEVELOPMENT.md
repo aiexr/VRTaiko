@@ -25,7 +25,7 @@ QUEST_APK="$PWD/Quest/build/OpenTaiko-VR.apk" \
   -p:UseVendoredFFmpeg=true --filter 'FullyQualifiedName~Quest'
 ```
 
-Set `QUEST_PREVIOUS_APK` to the path of a 0.7.2 APK to test upgrades with
+Set `QUEST_PREVIOUS_APK` to the path of a 0.7.9 APK to test upgrades with
 both original and customized menus.
 
 The full desktop suite also reads nameplates and the Open-World Memories

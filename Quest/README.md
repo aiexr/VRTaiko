@@ -24,6 +24,14 @@ Use the controllers as drumsticks. Hit the drumhead for red notes (Don) and the 
 
 To slow the music down, choose **Practice** on the song screen. Select a spot on the timeline to hear it, then set **Playback speed** and choose **Start practice**. Restart takes you back to that spot. Practice scores aren’t saved.
 
+## Song search
+
+Select **Search** above the song list. Point at the keys and pull the trigger, or move with the thumbstick and press **A**. Search covers the current folder and its subfolders, or just **Favorites** or **Recent** when you’re in those tabs.
+
+Type any part of a title, artist or difficulty. Both `tokyo` and `toukyou` match 東京. Some Japanese names have uncommon readings that the dictionary may miss.
+
+Choose **Done** to browse matches. Select the query to edit it, or press **B** to return to the unfiltered list.
+
 ## Display
 
 Turn off **Arcade mode** on the title screen to choose a 3D track.

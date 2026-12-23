@@ -15,7 +15,7 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 			if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUEST_APK")))
 				Skip = "Set QUEST_APK to the full-game APK to exercise the first-run installer.";
 			if (upgrade && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUEST_PREVIOUS_APK")))
-				Skip = "Set QUEST_PREVIOUS_APK to the 0.7.2 APK to check the skin upgrade.";
+				Skip = "Set QUEST_PREVIOUS_APK to the previous game APK to check the skin upgrade.";
 		}
 	}
 
@@ -56,7 +56,7 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 		using var apk = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_APK")!);
 		string root = Directory.CreateTempSubdirectory("quest-update-").FullName;
 		try {
-			string[] playerFiles = ["Config.ini", "NoteSpeeds.json", "Favorite.json", "RecentlyPlayedSongs.json", "Saves.db3"];
+			string[] playerFiles = ["Config.ini", "NoteSpeeds.json", "Favorite.json", "RecentlyPlayedSongs.json", "Saves.db3", "positions.tsv"];
 			foreach (string file in playerFiles) File.WriteAllText(Path.Combine(root, file), "player data");
 			using var indexReader = new StreamReader(apk.GetEntry("assets/assets_index.txt")!.Open());
 			string index = indexReader.ReadToEnd();
@@ -73,7 +73,7 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 				Upgrade();
 				using var reader = new StreamReader(apk.GetEntry("assets/" + path)!.Open());
 				var current = reader.ReadToEnd();
-				Assert.NotEqual(original, current);
+				if (module == "Stages/songs") Assert.NotEqual(original, current);
 				Assert.Equal(current, File.ReadAllText(file));
 				File.WriteAllText(file, original + "\n-- customized");
 				Upgrade();

@@ -127,7 +127,10 @@ local function drawPractice()
     ui.text(errorText or "B   Back", 400, 597, 24, ui.white)
 end
 
-local tabs = {"Library", "Favorites", "Recent"}
+local keyboard = require("songsearch")
+local tabs = {"Library", "Favorites", "Recent", "Search"}
+local function tabX(i) return 640+(i-2.5)*278 end
+local query, search, focus, savedCursor = "", nil, 1, 0
 local tab, collection, cursor = 1, nil, 0
 local count, index, path, favorite = 0, 0, "", false
 local lastScroll, coverDelay, samples
@@ -224,7 +227,7 @@ local function selectSong(moving)
     path = ""
     if not node then row = 0; return end
     local parent = node.Parent
-    if tab == 1 and parent and not parent.IsRoot then
+    if tab == 1 and query == "" and parent and not parent.IsRoot then
         local folder, id = folderKey(parent), key(node)
         local mark = bookmarks[folder]
         if not moving and mark and mark.id == id then
@@ -252,7 +255,7 @@ local function selectSong(moving)
             local source = node:Variant(i)
             for d=0,4 do
                 local chart = source:GetChart(d)
-                if chart then
+                if chart and (query == "" or search:Matches(source,d)) then
                     local label = source.ChartName
                     if not label or label == "" then label = names[d+1] end
                     levels[#levels+1] = {id=d, source=source, label=label, level=chart.Level, bpm=chart.BPM}
@@ -268,11 +271,42 @@ local function selectSong(moving)
 end
 
 local function openTab(nextTab)
-    if nextTab ~= tab then cursor = 0 end
+    if nextTab ~= tab then cursor = 0
+    elseif query ~= "" then cursor = savedCursor end
+    query, search, focus = "", nil, nextTab
     tab, collection = nextTab, nil
     if tab == 2 then collection = list:GetFavorites()
     elseif tab == 3 then collection = list:GetRecentlyPlayed() end
     selectSong()
+end
+
+local function beginSearch()
+    saveBookmarks()
+    closePreview()
+    if not search then
+        savedCursor = cursor
+        search = list:CreateSearch(collection)
+    end
+    keyboard.open(search,query,query ~= "" and cursor or 0)
+    mode = "search"
+end
+
+local function editSearch(x,y)
+    local action, text, matches, selected = keyboard.update(x,y)
+    if not action then return end
+    keyboard.close()
+    mode, focus = "songs",tab
+    ui.sound(action=="cancel" and "Cancel" or "Decide")
+    if action=="clear" then
+        openTab(tab)
+    elseif action=="apply" then
+        query, collection, cursor = text, matches, selected
+        selectSong()
+    else
+        -- Typing changes the matching difficulty mask, even when we cancel.
+        if query ~= "" then search:Find(query) else search = nil end
+        row, delay = node and 1 or 0, .24
+    end
 end
 
 local function refresh()
@@ -292,6 +326,8 @@ function activate()
     mode, row, delay = "songs", 1, .24
     if IsSongsEnumDone() then
         if not list then refresh()
+        elseif query ~= "" then
+            favorite = node and node.IsFavorite
         elseif collection then
             local previous, level = node and node.UniqueId, difficulty
             openTab(tab)
@@ -308,6 +344,8 @@ end
 
 function afterSongEnum()
     deactivate()
+    keyboard.close()
+    query, search = "",nil
     mode, list, node, collection, count = "songs", nil, nil, nil, 0
 end
 
@@ -344,7 +382,17 @@ local function toggleFavorite()
     if not node:ToggleFavorite() then errorText = "Could not save favorite"; return end
     favorite, errorText = node.IsFavorite, nil
     ui.sound(favorite and "Decide" or "Cancel")
-    if tab == 2 then openTab(2) end
+    if tab == 2 then
+        if query == "" then openTab(2)
+        else
+            collection:RemoveAt(cursor)
+            if collection.Count == 0 then openTab(2)
+            else
+                search:Remove(node)
+                selectSong()
+            end
+        end
+    end
 end
 
 local function moveSong(delta)
@@ -376,9 +424,9 @@ end
 local function pick(x,y)
     if math.abs(y-64) <= 44 then
         for i=1,#tabs do
-            if math.abs(x-(640+(i-2)*338)) <= 164 then
+            if math.abs(x-tabX(i)) <= 136 then
                 ui.sound("Move")
-                openTab(i)
+                if i==4 then beginSearch() else openTab(i) end
                 return
             end
         end
@@ -386,7 +434,9 @@ local function pick(x,y)
     if not node then return end
     if x >= 84 and x <= 641 then
         local slot = math.floor((y-rowY+rowHeight/2)/rowHeight)
-        if tab == 1 and path ~= "" and math.abs(y-129)<25 then
+        if query ~= "" and math.abs(y-129)<25 then
+            if x >= 518 then openTab(tab) else beginSearch() end
+        elseif tab == 1 and path ~= "" and math.abs(y-129)<25 then
             if list:CloseFolder() then ui.sound("Cancel"); selectSong() end
         elseif slot >= 0 and slot < visible and first+slot < count then
             row = 1
@@ -418,9 +468,11 @@ function update()
     local x,y
     if pixel >= 0 then x,y = pixel%1280,math.floor(pixel/1280) end
     if mode == "practice" then return practiceOptions(x,y) end
+    if mode == "search" then return editSearch(x,y) end
     if ui.cancel() then
         ui.sound("Cancel")
-        if list and tab ~= 1 then openTab(1)
+        if query ~= "" then openTab(tab)
+        elseif list and tab ~= 1 then openTab(1)
         elseif list and list:CloseFolder() then selectSong()
         else
             deactivate()
@@ -433,13 +485,20 @@ function update()
     local dx, dy, confirm = ui.axis(true), ui.axis(false), ui.confirm()
     if x then
         confirm = pick(x,y)
+        if mode=="search" then return end
     elseif row == 0 then
-        if dx ~= 0 then openTab(ui.move(tab, dx, #tabs)); row = 0
-        elseif (dy > 0 or confirm) and node then row = 1; ui.sound("Decide") end
+        if dx ~= 0 then
+            focus = ui.move(focus,dx,#tabs)
+            if focus~=4 and focus~=tab then openTab(focus); row = 0 end
+        elseif confirm and focus==4 then return beginSearch()
+        elseif confirm or dy > 0 then
+            focus = tab
+            if node then row = 1; ui.sound("Decide") end
+        end
         confirm = false
     elseif row == 1 then
         if dy ~= 0 then moveSong(dy)
-        elseif dx < 0 then row = 0
+        elseif dx < 0 then row,focus = 0,tab
         elseif dx > 0 and #levels > 0 then row = 2 end
     elseif row == 2 then
         if dx < 0 then row = 1
@@ -513,7 +572,10 @@ local function action(x,width,label,active)
 end
 
 local function drawList()
-    if path ~= "" then ui.text((tab==1 and "<  " or "")..path,96,131,22,ui.blue,530,"left") end
+    if query ~= "" then
+        ui.text(query,96,138,21,ui.gold,414,"left")
+        ui.text("Clear",578,138,21,ui.blue)
+    elseif path ~= "" then ui.text((tab==1 and "<  " or "")..path,96,131,22,ui.blue,530,"left") end
     for i=first,math.min(first+visible,count)-1 do
         local sleeve = sleeves[i]
         if sleeve then
@@ -527,9 +589,9 @@ local function drawList()
             cover(sleeve,131,y,54)
             local subtitle = sleeve.folder and (sleeve.total..(sleeve.total==1 and " song" or " songs")) or sleeve.item.Subtitle
             if subtitle and subtitle~="" then
-                ui.text(subtitle,178,y+19,18,selected and ui.ink or ui.blue,409,"left")
+                ui.text(subtitle,178,y+29,17,selected and ui.ink or ui.blue,409,"left")
             end
-            ui.text(sleeve.title,178,y+((subtitle and subtitle~="") and -7 or 6),28,
+            ui.text(sleeve.title,178,y+((subtitle and subtitle~="") and -3 or 11),26,
                     selected and ui.ink or ui.white,411,"left")
             if sleeve.folder then ui.text(">",610,y+5,26,selected and ui.ink or ui.gold) end
         end
@@ -612,14 +674,13 @@ end
 function draw()
     ui.backdrop()
     if mode == "practice" then return drawPractice() end
+    if mode == "search" then return keyboard.draw() end
     ui.sprite("Panel",640,360,1176,692)
     for i,title in ipairs(tabs) do
-        local x = 640+(i-2)*338
-        if i == tab then
-            if row == 0 then ui.sprite("Focus",x,64,306,76)
-            else rect(x,97,268,6,ui.gold) end
-        end
-        ui.text(title,x,70,29,i == tab and ui.white or ui.blue,250)
+        local x = tabX(i)
+        if row==0 and i==focus then ui.sprite("Focus",x,64,264,76) end
+        if i==tab then rect(x,97,232,6,ui.gold) end
+        ui.text(title,x,75,28,(i==tab or (row==0 and i==focus)) and ui.white or ui.blue,246)
     end
     if not list or not node then
         local empty = {"No songs found", "No favorites yet", "No recent songs"}
