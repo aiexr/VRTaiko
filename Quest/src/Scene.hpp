@@ -22,6 +22,9 @@ private:
     std::vector<Vertex> background;
     int good=0, ok=0, miss=0, judgment=0;
     float judgedAt=0;
+    int lastCombo=0;
+    float comboAt=0;
+    void drawCombo(const Drum& game, float aspect, float seconds);
     void track(const Drum& game, float seconds);
     void terrace();
     void cabinet();

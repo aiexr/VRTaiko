@@ -357,6 +357,8 @@ void Scene::cabinet()
     }
 }
 
+static constexpr Point horizontalTarget{-.75f,0,-1.72f};
+
 // One OpenTaiko lane in two poses. The hit plane is the engine's distance
 // zero. Every other position is measured from it, including the ends of rolls.
 void Scene::track(const Drum& game, float seconds)
@@ -434,7 +436,7 @@ void Scene::track(const Drum& game, float seconds)
     Point normal=horizontal ? Point{0,0,1} : Normal;
     Point right{1,0,0};
     Point cross=horizontal ? up : right;
-    Point target=horizontal ? Point{-.75f,0,-1.72f} :
+    Point target=horizontal ? horizontalTarget :
         onHead ? game.pitch.head()+Normal*.004f : Point{0,-.263f,-1.03f};
     // Follow the tilted skin to the far rim, then climb toward the horizon.
     // Only the notes cross the drum. At offset zero the note and collision
@@ -499,13 +501,10 @@ void Scene::track(const Drum& game, float seconds)
         circle(p+normal*.002f,r*.95f,r*.82f,foam);
         circle(p+normal*.003f,r*.82f,0,color);
     }
-    auto display=[&](float x,const char* label,int value,unsigned color) {
-        shell({x,.46f,-1.87f},{.34f,.126f,.014f},.045f,ink);
-        text(x,.516f,.042f,label,color,-1.84f);
-        text(x,.414f,.086f,std::to_string(value),foam,-1.84f);
-    };
-    display(-.986f,"SCORE",game.score,gold);
-    display(.986f,"COMBO",game.combo,blue);
+    float scoreX=horizontal ? .84f : -.986f;
+    shell({scoreX,.46f,-1.87f},{.34f,.126f,.014f},.045f,ink);
+    text(scoreX,.516f,.042f,"SCORE",gold,-1.84f);
+    text(scoreX,.414f,.086f,std::to_string(game.score),foam,-1.84f);
     if (lane.good>good || lane.ok>ok || lane.miss>miss)
     {
         judgment=lane.miss>miss ? 3 : lane.ok>ok ? 2 : 1;
@@ -522,6 +521,63 @@ void Scene::track(const Drum& game, float seconds)
              .076f*(1-.45f*t*t),judgment==1 ? "GOOD" : judgment==2 ? "OK" : "MISS",
              color,horizontal ? -1.71f : -1.12f);
     }
+}
+
+void Scene::drawCombo(const Drum& game, float aspect, float seconds)
+{
+    // Follow OpenTaiko's actual streak, including misses, practice seeks and retries.
+    if (game.score<0 || game.menu || game.pitch.editing || game.combo<=0)
+    {
+        lastCombo=0;
+        return;
+    }
+    if (game.combo!=lastCombo)
+    {
+        comboAt=seconds;
+        lastCombo=game.combo;
+    }
+    float t=std::clamp((seconds-comboAt)/.16f,0.f,1.f);
+    float pulse=(1-t)*(1-t);
+    Point p;
+    float size;
+    switch (game.track.view)
+    {
+        case View::Arcade: {
+            if (aspect<=0) return;
+            // Under the strike ring, below the note names on the game screen.
+            float w=CabinetPointer::halfWidth(aspect), h=w/aspect;
+            p={-.736f*w,CabinetPointer::y-.55f*h,CabinetPointer::z+.012f};
+            size=std::min(.24f*h,.14f*w);
+            break;
+        }
+        case View::Horizontal:
+            p=horizontalTarget-Point{0,.325f,0};
+            size=.145f;
+            break;
+        case View::Ahead:
+            p={.68f,-.225f,-1.10f};
+            size=.106f;
+            break;
+        case View::Forward:
+            p=game.pitch.head()+Up*Rim+Point{.52f,0,0};
+            size=.09f;
+            break;
+        default: return;
+    }
+    // Stroke the type against the moving water without covering it with another panel.
+    auto outlined=[&](float y,float height,std::string_view line,unsigned color) {
+        text(p.x,y,height,line,color,p.z);
+        for (int i=0; i<8; ++i)
+        {
+            float angle=i*.78539816f;
+            text(p.x+height*.075f*std::cos(angle),y+height*.075f*std::sin(angle),
+                 height,line,0x071d2c,p.z-.002f);
+        }
+    };
+    auto digits=std::to_string(game.combo);
+    float scale=std::min(1.f,3.1f/digits.size());
+    outlined(p.y+size*.07f*pulse,size*scale*(1+.15f*pulse),digits,0xffc660);
+    outlined(p.y-size*.84f,size*.36f,"COMBO",0xfff5d6);
 }
 
 void Scene::draw(const Drum& g, float aspect, float seconds)
@@ -541,6 +597,7 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
         cabinetView(g,aspect,seconds);
         if (g.installation!=InstallPhase::Off) return;
     }
+    drawCombo(g,aspect,seconds);
     Point head=g.pitch.head();
     constexpr float floorY=-1.55f;
     float standTop=head.y-.45f;
@@ -602,6 +659,8 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
 {
     if (background.empty())
     {
+        // A physical track may have rendered before the cabinet's first frame.
+        vertices.clear();
         terrace();
         cabinet();
         background.swap(vertices);
@@ -662,17 +721,10 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
     {
         if (g.score>=0)
         {
-            // Separate raised bezels keep the counters legible outside the note field.
-            auto counter=[&](float x,float w,const char* label,int value,unsigned color) {
-                shell({x,.62f,-1.465f},{w,.078f,.026f},.06f,0xe8a046);
-                shell({x,.62f,-1.435f},{w-.009f,.069f,.012f},.05f,0x10212a);
-                text(x-w+.136f,.62f,.035f,label,color,-1.418f);
-                char digits[16];
-                std::snprintf(digits,sizeof(digits),"%d",value);
-                text(x+.115f,.62f,value>=10000000 ? .056f : .068f,digits,milk,-1.418f);
-            };
-            counter(-.35f,.376f,"SCORE",g.score,gold);
-            counter(.398f,.308f,"COMBO",g.combo,cyan);
+            shell({0,.62f,-1.465f},{.42f,.078f,.026f},.06f,0xe8a046);
+            shell({0,.62f,-1.435f},{.411f,.069f,.012f},.05f,0x10212a);
+            text(-.266f,.62f,.04f,"SCORE",gold,-1.418f);
+            text(.108f,.62f,g.score>=10000000 ? .056f : .068f,std::to_string(g.score),milk,-1.418f);
         }
         for (int h=0; h<2; ++h)
         {

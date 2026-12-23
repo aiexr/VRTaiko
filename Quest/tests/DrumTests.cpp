@@ -82,9 +82,56 @@ static void drumSurface()
     assert(std::abs(wrist.travel-.34f*std::sin(.1f))<.0001f);
 }
 
+static void comboDisplay()
+{
+    for (View view : {View::Arcade,View::Forward,View::Ahead,View::Horizontal})
+    {
+        Drum game;
+        game.score=0;
+        game.track.view=view;
+        Scene scene;
+        scene.advance.fill(46);
+        auto check=[&](float time,std::string_view expected) {
+            scene.draw(game,16.f/9,time);
+            std::string digits;
+            float height=0;
+            // Read the gold digit quads from the numeric row of the font atlas.
+            for (size_t i=0; i<scene.vertices.size(); i+=6)
+            {
+                auto v=scene.vertices[i];
+                if (v.r!=255 || v.g!=198 || v.b!=96 || v.u<0 || v.u>=1 || int(v.v*6)!=1) continue;
+                digits+=char('0'+int(v.u*16));
+                assert(v.position.y<0);
+                height=v.position.y-scene.vertices[i+2].position.y;
+            }
+            assert(digits==expected);
+            return height;
+        };
+        check(0,"");
+        game.combo=1;
+        float hit=check(1,"1");
+        float settled=check(1.2f,"1");
+        assert(hit>settled);
+        game.combo=2;
+        assert(check(2,"2")>settled);
+        game.combo=1234;
+        check(3,"1234");
+        game.combo=0;
+        check(3.1f,"");
+        game.combo=1;
+        check(3.2f,"1");
+        game.menu=true;
+        check(4,"");
+        game.menu=false;
+        game.combo=0;
+        check(5,"");
+    }
+}
+
 int main()
 {
     drumSurface();
+    comboDisplay();
     for (int h : {0,1})
     {
         Drum cabinet;
