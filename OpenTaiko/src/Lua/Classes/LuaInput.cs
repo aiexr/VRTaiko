@@ -12,6 +12,8 @@ namespace OpenTaiko {
 		// Only show the Quest pointer while the active stage accepts screen input.
 		internal static bool PointerEnabled;
 		internal static int PointerClick;
+		internal static bool SongScrollEnabled;
+		public void EnableSongScroll() => SongScrollEnabled = !Blocked;
 		public int CabinetClick() {
 			PointerEnabled = !Blocked;
 			int pixel = PointerClick;

@@ -128,10 +128,87 @@ static void comboDisplay()
     }
 }
 
+static void songScroll()
+{
+    for (int hz : {72,90,120})
+    {
+        Drum game;
+        game.menu=game.songScroll=true;
+        Input stick;
+        stick.y=1;
+        auto step=[&] { game.update(stick,1.f/hz); return game.keys[3]; };
+        auto repeats=[&](int frames) {
+            int count=0;
+            while (frames-->0) count+=step()!=None;
+            return count;
+        };
+        assert(step()==UpArrow);
+        assert(repeats(hz/4)==0);
+        int first=repeats(hz);
+        int fast=repeats(hz);
+        assert(first>=6 && fast>first && fast<=26);
+        stick.y=-1;
+        assert(step()==Down);
+        assert(repeats(hz/4)==0);
+        stick.y=0;
+        assert(repeats(hz)==0);
+        stick.y=.7f;
+        assert(step()==UpArrow);
+        assert(repeats(2*hz)<2*fast);
+        stick.ok=true;
+        assert(step()==None);
+        stick.ok=false;
+        assert(repeats(hz)==0);
+        game.songScroll=false;
+        stick.y=0;
+        step();
+        stick.y=1;
+        assert(step()==UpArrow && repeats(hz)==0);
+        game.songScroll=true;
+        assert(repeats(hz)==0);
+        game.resetTracking();
+        assert(repeats(hz)==0);
+    }
+}
+
+static void balloonDisplay()
+{
+    for (View view : {View::Arcade,View::Forward,View::Ahead,View::Horizontal})
+    {
+        Drum game;
+        game.score=100;
+        game.track.view=view;
+        Scene scene;
+        scene.advance.fill(46);
+        auto digits=[&](float seconds) {
+            scene.draw(game,16.f/9,seconds);
+            std::string result;
+            for (size_t i=0;i<scene.vertices.size();i+=6)
+            {
+                auto v=scene.vertices[i];
+                if (v.r==255 && v.g==206 && v.b==96 && v.u>=0 && v.u<1 && int(v.v*6)==1)
+                    result+=char('0'+int(v.u*16));
+            }
+            return result;
+        };
+        game.track.balloon=10;
+        assert(digits(0)=="10");
+        game.track.balloon=9;
+        assert(digits(.2f)=="9");
+        game.menu=true;
+        assert(digits(.3f)=="");
+        game.menu=false;
+        game.track.balloon=0;
+        assert(digits(.4f)=="");
+    }
+}
+
 int main()
 {
     drumSurface();
     comboDisplay();
+    songScroll();
+    balloonDisplay();
     for (int h : {0,1})
     {
         Drum cabinet;

@@ -111,7 +111,7 @@ struct Track
 {
     View view=View::Arcade;
     const LaneNote* notes=nullptr;
-    int count=0, good=0, ok=0, miss=0;
+    int count=0, good=0, ok=0, miss=0, balloon=0;
 };
 struct Pulse
 {
@@ -141,6 +141,8 @@ struct Drum
         float delay=.45f;
     } adjustment;
     Key direction=None;
+    bool songScroll=false;
+    float scrollDelay=0, scrollHeld=0;
     std::array<Key,4> keys{};
     std::array<Pulse,2> pulses{};
     float flash[2]{};

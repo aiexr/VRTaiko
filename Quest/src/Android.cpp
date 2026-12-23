@@ -42,7 +42,7 @@ static bool supportsRefreshRate()
 struct Controls
 {
     XrActionSet set{};
-    XrAction posture[2]{}, aim[2]{}, trigger[2]{}, center{}, pitch{}, speed{}, stick{}, horizontal{}, back{}, ok{}, haptic[2]{};
+    XrAction posture[2]{}, aim[2]{}, trigger[2]{}, center{}, pitch{}, speed{}, stick[2]{}, horizontal{}, back{}, ok{}, haptic[2]{};
     XrSpace hands[2]{}, pointer[2]{};
     bool pressed[2]{};
 
@@ -69,6 +69,7 @@ struct Controls
         };
         for (int h = 0; h < 2; ++h)
         {
+            stick[h] = bind(h,"scroll","thumbstick/y",XR_ACTION_TYPE_FLOAT_INPUT);
             haptic[h] = bind(h,"pulse","haptic",XR_ACTION_TYPE_VIBRATION_OUTPUT);
             aim[h] = bind(h,"point","aim/pose",XR_ACTION_TYPE_POSE_INPUT);
             trigger[h] = bind(h,"trigger","trigger/value",XR_ACTION_TYPE_FLOAT_INPUT);
@@ -80,7 +81,6 @@ struct Controls
         ok = bind(1,"confirm","a/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         back = bind(1,"back","b/click",XR_ACTION_TYPE_BOOLEAN_INPUT);
         horizontal = bind(0,"adjust","thumbstick/x",XR_ACTION_TYPE_FLOAT_INPUT);
-        stick = bind(0,"scroll","thumbstick/y",XR_ACTION_TYPE_FLOAT_INPUT);
         XrInteractionProfileSuggestedBinding suggested{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         suggested.interactionProfile = path(instance,"/interaction_profiles/oculus/touch_controller");
         suggested.countSuggestedBindings = bindings.size();
@@ -102,7 +102,7 @@ struct Controls
         for (int h = 0; h < 2; ++h) space(aim[h],pointer[h]);
     }
 
-    Input sample(XrSession session, XrSpace local, XrTime time, const XrPosef& origin)
+    Input sample(XrSession session, XrSpace local, XrTime time, const XrPosef& origin, bool browsing)
     {
         XrActiveActionSet active{set,XR_NULL_PATH};
         XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
@@ -129,7 +129,8 @@ struct Controls
         input.center = button(center);
         input.speed = button(speed);
         input.pitch = button(pitch);
-        input.y = analog(stick);
+        input.y = analog(stick[0]);
+        if (browsing && std::abs(input.y)<.35f) input.y=analog(stick[1]);
         input.x = analog(horizontal);
         auto inv = inverse(rotation(origin.orientation));
         for (int h=0; h<2; ++h)
@@ -219,7 +220,7 @@ class App
 
     void update(XrTime time)
     {
-        auto next = controls.sample(session,local,time,origin);
+        auto next = controls.sample(session,local,time,origin,game.songScroll && !game.pitch.editing);
         float dt = lastFrame ? float(time-lastFrame)*1.e-9f : 0.f;
         lastFrame = time;
         if (next.center && !game.input.center)
@@ -357,6 +358,7 @@ public:
         game.combo=combo;
         game.menu=menu!=0;
         game.pointerAspect=(menu&2) ? aspect : 0;
+        game.songScroll=(menu&4)!=0;
         game.track=track;
         auto events=present(texture,aspect);
         game.track={};
@@ -481,11 +483,11 @@ extern "C" int quest_set_refresh_rate(vr::App* app, float hz)
 }
 
 extern "C" int64_t quest_frame(vr::App* app, GLuint texture, float aspect, int score, int combo, int menu,
-    vr::View view, const vr::LaneNote* notes, int count, int good, int ok, int miss)
+    vr::View view, const vr::LaneNote* notes, int count, int good, int ok, int miss, int balloon)
 {
     RestoreContext restore;
     glFinish();
-    try { return app->presentGame(texture,aspect,score,combo,menu,{view,notes,count,good,ok,miss}); }
+    try { return app->presentGame(texture,aspect,score,combo,menu,{view,notes,count,good,ok,miss,balloon}); }
     catch (const std::exception& e) { LOG("%s",e.what()); return -1; }
 }
 

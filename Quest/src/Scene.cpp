@@ -523,6 +523,46 @@ void Scene::track(const Drum& game, float seconds)
     }
 }
 
+void Scene::drawBalloon(const Drum& game, float aspect, float seconds)
+{
+    int left=game.menu || game.pitch.editing || game.score<0 ? 0 : game.track.balloon;
+    if (left!=lastBalloon)
+    {
+        lastBalloon=left;
+        balloonAt=seconds;
+    }
+    if (left<=0) return;
+    Point p;
+    float size=.078f;
+    switch (game.track.view)
+    {
+        case View::Arcade: {
+            if (aspect<=0) return;
+            float w=CabinetPointer::halfWidth(aspect), h=w/aspect;
+            p={-.736f*w,CabinetPointer::y+.43f*h,CabinetPointer::z+.015f};
+            size=.146f*h;
+            break;
+        }
+        case View::Horizontal:
+            p=horizontalTarget+Point{0,.33f,.02f};
+            size=.105f;
+            break;
+        case View::Forward:
+            p=game.pitch.head()+Up*Rim+Point{-.49f,.035f,0};
+            break;
+        case View::Ahead:
+            p={-.55f,-.195f,-1.07f};
+            break;
+        default: return;
+    }
+    float pulse=1-std::clamp((seconds-balloonAt)/.12f,0.f,1.f);
+    auto digits=std::to_string(left);
+    shell(p,{size*1.6f,size*1.05f,.006f},size*.48f,0x071d2c);
+    text(p.x,p.y+size*.25f,size*(1+.18f*pulse*pulse)*std::min(1.f,3.f/digits.size()),
+         digits,0xffce60,p.z+.009f);
+    text(p.x,p.y-size*.56f,size*.34f,"TO POP",0xfff5d6,p.z+.009f);
+}
+
 void Scene::drawCombo(const Drum& game, float aspect, float seconds)
 {
     // Follow OpenTaiko's actual streak, including misses, practice seeks and retries.
@@ -598,6 +638,7 @@ void Scene::draw(const Drum& g, float aspect, float seconds)
         if (g.installation!=InstallPhase::Off) return;
     }
     drawCombo(g,aspect,seconds);
+    drawBalloon(g,aspect,seconds);
     Point head=g.pitch.head();
     constexpr float floorY=-1.55f;
     float standTop=head.y-.45f;

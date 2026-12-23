@@ -24,6 +24,9 @@ private:
     float judgedAt=0;
     int lastCombo=0;
     float comboAt=0;
+    int lastBalloon=0;
+    float balloonAt=0;
+    void drawBalloon(const Drum& game, float aspect, float seconds);
     void drawCombo(const Drum& game, float aspect, float seconds);
     void track(const Drum& game, float seconds);
     void terrace();

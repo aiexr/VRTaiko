@@ -30,13 +30,15 @@ If Android reports a signature mismatch, use an APK signed with the same key as 
 
 ## Play a song
 
-Choose **Play**, point either stick at a song and pull the trigger. Pick a difficulty below the cover, then choose **Play** or **Practice**. Express, Rooftop and Undertow each have Easy and Normal charts.
+Choose **Play**. Scroll up or down with either thumbstick, or point at a song and pull the trigger. Hold the stick to scroll faster. Each folder remembers your last selection.
+
+Pick a difficulty on the right, then choose **Play** or **Practice**. With the left thumbstick, move right to the difficulties and up or down to change levels. Press **A** to select.
 
 Tap the heart to save a song to **Favorites**. **Recent** shows the last songs you played. **Library** takes you back to your folder.
 
 ![Song select with Rooftop on Normal](Quest/screenshots/song-select.png)
 
-You can also browse with the left thumbstick and select with **A**. Press **B** to go back or pause, **Y** to recenter and **X** to [adjust drum position, player height and stick angle](Quest/README.md#drum-setup).
+Press **B** to go back or pause, **Y** to recenter and **X** to [adjust drum position, player height and stick angle](Quest/README.md#drum-setup).
 
 Choose **Settings → Refresh rate** to set the headset display rate. **Auto** lets the headset decide.
 

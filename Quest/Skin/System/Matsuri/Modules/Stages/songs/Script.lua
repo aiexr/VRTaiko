@@ -5,7 +5,8 @@ local levels = {}
 local mode, row, start, speed = "songs", 1, 0, 100
 local preview, remaining, duration
 local lastMove, steps = 0, 0
-local sleeves, delay, slide = {}, nil, 0
+local sleeves, delay = {}, nil
+local visible, first, rowY, rowHeight = 6, 0, 192, 76
 
 local function clearCovers()
     for _, sleeve in pairs(sleeves) do
@@ -129,6 +130,53 @@ end
 local tabs = {"Library", "Favorites", "Recent"}
 local tab, collection, cursor = 1, nil, 0
 local count, index, path, favorite = 0, 0, "", false
+local lastScroll, coverDelay, samples
+
+-- One bookmark per library folder. Keep chart IDs across rescans and use
+-- the last index only as a fallback for charts removed from the library.
+local bookmarks, dirty = {}, false
+local file = "positions.tsv"
+for folder, slot, offset, id in (STORAGE and STORAGE:ReadText(file) or ""):gmatch("([^\t\r\n]+)\t(%d+)\t(%d+)\t([^\t\r\n]+)") do
+    bookmarks[folder] = {slot=tonumber(slot), offset=math.min(visible-1,tonumber(offset)), id=id}
+end
+
+local function key(item)
+    local id = item.UniqueId
+    if not id or id == "" then id = item.SongTitle or item.Title or "" end
+    return (item.IsFolder and "f:" or "s:") .. id:gsub("[%%/\t\r\n]", function(c)
+        return string.format("%%%02x", string.byte(c))
+    end)
+end
+
+local function folderKey(item)
+    local path = ""
+    while item and not item.IsRoot do
+        path = "/"..key(item)..path
+        item = item.Parent
+    end
+    return path
+end
+
+local function saveBookmarks()
+    if not dirty or not STORAGE then return end
+    local lines = {}
+    for folder, mark in pairs(bookmarks) do
+        lines[#lines+1] = table.concat({folder,mark.slot,mark.offset,mark.id},"\t")
+    end
+    dirty = not STORAGE:WriteText(file, table.concat(lines,"\n"))
+end
+
+local function restoreFolder(folder)
+    local mark = bookmarks[folder]
+    if not mark or list.PageCount == 0 then return end
+    local slot, current = math.min(mark.slot, list.PageCount-1), list.PageIndex
+    if key(list:GetSongNodeAtOffset(slot-current)) ~= mark.id then
+        for i=0,list.PageCount-1 do
+            if key(list:GetSongNodeAtOffset(i-current)) == mark.id then slot = i; break end
+        end
+    end
+    list:Move(slot-current)
+end
 
 local function at(offset)
     if count == 0 then return end
@@ -136,54 +184,70 @@ local function at(offset)
     return list:GetSongNodeAtOffset(offset)
 end
 
+-- The list and the detail view share one copy of each visible cover.
 local function loadCovers()
-    clearCovers()
-    for offset=-1,1 do
-        if offset == 0 or count > 1 then
-            local item = at(offset)
-            if item then
-                local sleeve = {title=item.SongTitle, folder=item.IsFolder}
-                if item.IsFolder then
-                    sleeve.total = item.RecursiveVisibleSongCount
-                    sleeve.sample = {}
-                    if offset == 0 then
-                        for i=0,item.ChildrenCount-1 do
-                            local child = item:Child(i)
-                            if child.IsSong and child.HiddenIndex == 0 or
-                               child.IsFolder and child.RecursiveVisibleSongCount > 0 then
-                                table.insert(sleeve.sample, child.SongTitle)
-                                if #sleeve.sample == 3 then break end
-                            end
-                        end
-                    end
-                elseif item.HasPreimage then
-                    sleeve.image = item:GetPreimage()
-                end
-                sleeves[offset] = sleeve
-            end
+    local old = sleeves
+    sleeves = {}
+    for i=first,math.min(first+visible,count)-1 do
+        local item = at(i-index)
+        local sleeve = old[i]
+        if sleeve and sleeve.item == item then
+            old[i] = nil
+        else
+            sleeve = {item=item, title=item.SongTitle, folder=item.IsFolder}
+            if item.IsFolder then sleeve.total = item.RecursiveVisibleSongCount end
         end
+        if not coverDelay and not sleeve.requested and item.HasPreimage then
+            sleeve.image, sleeve.requested = item:GetPreimage(), true
+        end
+        sleeves[i] = sleeve
+    end
+    for _, sleeve in pairs(old) do
+        if sleeve.image then sleeve.image:Dispose() end
     end
 end
 
-local function selectSong()
+local function selectSong(moving)
     closePreview()
-    clearCovers()
-    delay, row = .24, 1
+    if not moving then clearCovers() end
+    delay, row, coverDelay = .24, 1, nil
     start, speed = 0, 100
     count = collection and collection.Count or list.PageCount
     cursor = math.max(0, math.min(cursor, count-1))
     index = collection and cursor or list.PageIndex
+    if not moving then first = 0 end
+    if index < first then first = index
+    elseif index >= first+visible then first = index-visible+1 end
     node = at(0)
     levels, difficulty, errorText = {}, 1, nil
     favorite = node and node.IsFavorite
     path = ""
     if not node then row = 0; return end
     local parent = node.Parent
+    if tab == 1 and parent and not parent.IsRoot then
+        local folder, id = folderKey(parent), key(node)
+        local mark = bookmarks[folder]
+        if not moving and mark and mark.id == id then
+            first = math.max(0,math.min(index-mark.offset,count-visible))
+        end
+        if not mark or mark.slot ~= index or mark.id ~= id or mark.offset ~= index-first then
+            bookmarks[folder], dirty = {slot=index, offset=index-first, id=id}, true
+        end
+    end
     while parent and not parent.IsRoot do
         path = parent.Title .. (path == "" and "" or "  /  "..path)
         parent = parent.Parent
     end
-    if node.IsSong then
+    if node.IsFolder then
+        samples = {}
+        for i=0,node.ChildrenCount-1 do
+            local child = node:Child(i)
+            if child.IsSong and child.HiddenIndex == 0 or child.IsFolder and child.RecursiveVisibleSongCount > 0 then
+                samples[#samples+1] = child.SongTitle
+                if #samples == 4 then break end
+            end
+        end
+    elseif node.IsSong then
         for i=0,node.VariantCount-1 do
             local source = node:Variant(i)
             for d=0,4 do
@@ -205,7 +269,7 @@ end
 
 local function openTab(nextTab)
     if nextTab ~= tab then cursor = 0 end
-    tab, collection, slide = nextTab, nil, 0
+    tab, collection = nextTab, nil
     if tab == 2 then collection = list:GetFavorites()
     elseif tab == 3 then collection = list:GetRecentlyPlayed() end
     selectSong()
@@ -237,6 +301,7 @@ function activate()
 end
 
 function deactivate()
+    saveBookmarks()
     closePreview()
     clearCovers()
 end
@@ -253,6 +318,7 @@ local function browsePreview()
         delay = delay - fps.deltaTime
         if delay > 0 then return end
         delay = nil
+        saveBookmarks()
         if #levels == 0 or node.IsLocked then return end
         local choice = levels[difficulty]
         local path = choice.source:GetChart(choice.id).AudioPath
@@ -281,12 +347,21 @@ local function toggleFavorite()
     if tab == 2 then openTab(2) end
 end
 
--- Drawing and picking share the same layout, including the last partial page.
-local function slots()
-    local first = math.floor((difficulty-1)/5)*5+1
-    local n = math.min(5,#levels-first+1)
-    local step = 1008 / math.max(3,n)
-    return first,n,step,640-(n-1)*step/2
+local function moveSong(delta)
+    if count < 2 or delta == 0 then return end
+    if collection then cursor = (cursor+delta) % count else list:Move(delta) end
+    if math.abs(delta)==visible then first=math.max(0,math.min(count-visible,first+delta)) end
+    selectSong(true)
+    if lastScroll and fps.ms-lastScroll < 155 then
+        coverDelay = .16
+    else
+        ui.sound("Move")
+    end
+    lastScroll = fps.ms
+end
+
+local function chartPage()
+    return math.floor((difficulty-1)/5)*5+1
 end
 
 local function choose(i)
@@ -309,28 +384,31 @@ local function pick(x,y)
         end
     end
     if not node then return end
-    if tab == 1 and path ~= "" and x >= 90 and x <= 475 and math.abs(y-143) <= 31 then
-        if list:CloseFolder() then ui.sound("Cancel"); selectSong() end
-    elseif y >= 172 and y <= 402 then
-        row = 1
-        if count > 1 and x >= 72 and x <= 434 then return -1 end
-        if count > 1 and x >= 846 and x <= 1208 then return 1 end
-        if math.abs(x-640) <= 178 then return 0,true end
-    elseif math.abs(y-521) <= 45 and #levels > 0 then
-        local first,n,step,left = slots()
-        if #levels > 5 and math.abs(x-640) > 504 and math.abs(x-640) < 586 then
-            local page = (math.floor((first-1)/5)+(x<640 and -1 or 1))%math.ceil(#levels/5)
-            choose(page*5+1)
-        else
-            for i=0,n-1 do
-                if math.abs(x-left-i*step) <= step/2 then choose(first+i); break end
-            end
+    if x >= 84 and x <= 641 then
+        local slot = math.floor((y-rowY+rowHeight/2)/rowHeight)
+        if tab == 1 and path ~= "" and math.abs(y-129)<25 then
+            if list:CloseFolder() then ui.sound("Cancel"); selectSong() end
+        elseif slot >= 0 and slot < visible and first+slot < count then
+            row = 1
+            if first+slot ~= index then moveSong(first+slot-index) end
+            return node.IsFolder
+        elseif count > visible and math.abs(y-647)<35 then
+            if x < 234 then moveSong(math.max(-visible,-index))
+            elseif x > 491 then moveSong(math.min(visible,count-1-index)) end
         end
-    elseif math.abs(y-629) <= 43 then
-        if node.IsFolder and math.abs(x-640) <= 152 then row = 1; return 0,true end
-        if #levels == 0 then return end
-        for i=3,5 do
-            if math.abs(x-(640+(i-4)*324)) <= 152 then row = i; return 0,true end
+    elseif x >= 677 and x <= 1196 then
+        if node.IsFolder then
+            if math.abs(y-625)<=45 then row = 1; return true end
+        elseif #levels > 0 then
+            if math.abs(y-625)<=45 then row = x<940 and 3 or 4; return true end
+            if x>=1104 and y>=119 and y<218 then row = 5; return true end
+            if #levels>5 and math.abs(y-257)<26 and x>1030 then
+                local page=(math.floor((difficulty-1)/5)+(x<1113 and -1 or 1))%math.ceil(#levels/5)
+                choose(page*5+1)
+            elseif y>=283 and y<563 then
+                local i=chartPage()+math.floor((y-283)/56)
+                if levels[i] then choose(i) end
+            end
         end
     end
 end
@@ -352,30 +430,31 @@ function update()
     end
     if not IsSongsEnumDone() then return end
     if not list then refresh() end
-    slide = slide > 0 and math.max(0,slide-fps.deltaTime*5) or math.min(0,slide+fps.deltaTime*5)
     local dx, dy, confirm = ui.axis(true), ui.axis(false), ui.confirm()
     if x then
-        dx,confirm = pick(x,y)
-        dx,dy = dx or 0,0
-    end
-    -- Up from the jackets reaches the tabs. Empty tabs stay navigable.
-    if dy ~= 0 and node then
-        row = ui.move(row+1, dy, node.IsFolder and 2 or 6)-1
-    end
-    if row == 0 then
+        confirm = pick(x,y)
+    elseif row == 0 then
         if dx ~= 0 then openTab(ui.move(tab, dx, #tabs)); row = 0
-        elseif confirm and node then row = 1; ui.sound("Decide") end
-    elseif row == 1 and dx ~= 0 and count > 1 then
-        if collection then cursor = (cursor+dx) % count else list:Move(dx) end
-        selectSong()
-        slide = dx
-        ui.sound("Move")
-    elseif row == 2 and dx ~= 0 and #levels > 1 then
-        choose((difficulty-1+dx)%#levels+1)
-    elseif row >= 3 and dx ~= 0 then
-        row = ui.move(row-2, dx, 3)+2
-    elseif node and confirm then
+        elseif (dy > 0 or confirm) and node then row = 1; ui.sound("Decide") end
+        confirm = false
+    elseif row == 1 then
+        if dy ~= 0 then moveSong(dy)
+        elseif dx < 0 then row = 0
+        elseif dx > 0 and #levels > 0 then row = 2 end
+    elseif row == 2 then
+        if dx < 0 then row = 1
+        elseif dy < 0 and difficulty == 1 then row = 5
+        elseif dy > 0 and difficulty == #levels then row = 3
+        elseif dy ~= 0 then choose(difficulty+dy) end
+    elseif row == 5 then
+        if dx < 0 then row = 1
+        elseif dy ~= 0 then row = dy > 0 and 2 or 0 end
+    elseif dy < 0 then row = 2
+    elseif dx < 0 then row = row == 4 and 3 or 1
+    elseif dx > 0 then row = 4 end
+    if node and confirm then
         if node.IsFolder and list:OpenFolder() then
+            restoreFolder(folderKey(node))
             ui.sound("Decide")
             selectSong()
         elseif #levels == 0 then
@@ -400,7 +479,12 @@ function update()
         end
     end
     if node then
-        if not sleeves[0] then loadCovers() end
+        if row == 1 and count > 1 then INPUT:EnableSongScroll() end
+        if coverDelay then
+            coverDelay = coverDelay - fps.deltaTime
+            if coverDelay <= 0 then coverDelay = nil; loadCovers() end
+        end
+        if not sleeves[index] or sleeves[index].item ~= node or not sleeves[first] then loadCovers() end
         browsePreview()
     end
 end
@@ -410,38 +494,119 @@ local function rect(x,y,w,h,color)
     ui.sprite("Light",x,y,w,h)
 end
 
-local function jacket(offset)
-    local sleeve = sleeves[offset]
-    if not sleeve then return end
-    local pos = offset + slide*math.abs(slide)
-    local focus = math.max(0,1-math.abs(pos))
-    local size = (148 + 90*focus)*math.min(1,2-math.abs(pos))
-    if size < 4 then return end
-    local x,y = 640 + math.max(-1.25,math.min(1.25,pos))*363, 263
-    local rim = offset == 0 and row == 1 and ui.gold or ui.white
+local function cover(sleeve,x,y,size)
+    local image = sleeve.image
     if sleeve.folder then
-        ui.sprite("Crate",x,y,size*1.2,size)
-    elseif sleeve.image and sleeve.image.Loaded then
-        -- Pull the record out of its sleeve as the selection settles.
-        ui.sprite("Record",x+size*.32*focus,y,size*.97,size*.97)
-        x = x - size*.17*focus
-        rect(x,y,size+12,size+12,rim)
-        local image = sleeve.image
+        ui.sprite("Crate",x,y,size,size*.84)
+    elseif image and image.Loaded then
         local side = math.min(image.Width, image.Height)
         image:SetScale(size/side,size/side)
         image:DrawRectAtAnchor(x,y,math.floor((image.Width-side)/2),math.floor((image.Height-side)/2),side,side,"center")
     else
         ui.sprite("Record",x,y,size,size)
     end
-    if offset ~= 0 and math.abs(slide)<.24 then
-        ui.text(sleeve.title,x,383,24,ui.white,289)
-    end
 end
 
-local function action(x, label, id)
-    local active = row == id
-    ui.sprite(active and "Focus" or "Row",x,629,304,86)
-    ui.text(label,x,637,28,ui.white,240)
+local function action(x,width,label,active)
+    ui.sprite(active and "Focus" or "Row",x,625,width,86)
+    ui.text(label,x,632,30,ui.white,width-30)
+end
+
+local function drawList()
+    if path ~= "" then ui.text((tab==1 and "<  " or "")..path,96,131,22,ui.blue,530,"left") end
+    for i=first,math.min(first+visible,count)-1 do
+        local sleeve = sleeves[i]
+        if sleeve then
+            local selected = i==index
+            local y = rowY+(i-first)*rowHeight
+            if selected then
+                local settle = lastScroll and math.max(0,1-(fps.ms-lastScroll)/120) or 0
+                rect(362,y,555,70,ui.white)
+                rect(88+4*settle,y,8+8*settle,70,row==1 and ui.gold or ui.blue)
+            end
+            cover(sleeve,131,y,54)
+            local subtitle = sleeve.folder and (sleeve.total..(sleeve.total==1 and " song" or " songs")) or sleeve.item.Subtitle
+            if subtitle and subtitle~="" then
+                ui.text(subtitle,178,y+19,18,selected and ui.ink or ui.blue,409,"left")
+            end
+            ui.text(sleeve.title,178,y+((subtitle and subtitle~="") and -7 or 6),28,
+                    selected and ui.ink or ui.white,411,"left")
+            if sleeve.folder then ui.text(">",610,y+5,26,selected and ui.ink or ui.gold) end
+        end
+    end
+    if count>visible then
+        ui.sprite("Row",159,647,150,62)
+        ui.sprite("Row",566,647,150,62)
+        ui.text("<",159,651,32,index>0 and ui.white or ui.ink)
+        ui.text(">",566,651,32,index<count-1 and ui.white or ui.ink)
+    end
+    ui.text((index+1).." / "..count,362,652,24,ui.blue)
+end
+
+local titleFont
+local function detailTitle(sleeve)
+    if not titleFont then titleFont = TEXT:CreateGlyphCached(28) end
+    if not sleeve.lines then
+        sleeve.lines = titleFont:WrapToLines(sleeve.title,254,1)
+        sleeve.size = 28
+        if sleeve.lines.Length > 2 then
+            sleeve.lines = titleFont:WrapToLines(sleeve.title,254,23/28)
+            sleeve.size = 23
+        end
+    end
+    local lines = sleeve.lines
+    local n = math.min(3,lines.Length)
+    for i=0,n-1 do
+        local value = lines[i]..(i==2 and lines.Length>3 and "…" or "")
+        ui.text(value,846,161+30*i,sleeve.size,ui.white,254,"left")
+    end
+    return 170+n*30
+end
+
+local function drawDetails()
+    local current = sleeves[index]
+    if not current then return end
+    cover(current,754,193,142)
+    local chart = levels[difficulty]
+    if current.folder then
+        ui.text(node.SongTitle,846,180,32,ui.white,336,"left")
+        ui.text(current.total..(current.total==1 and " song" or " songs"),846,226,24,ui.blue,330,"left")
+        for i,title in ipairs(samples) do
+            ui.text(title,694,279+i*56,26,ui.white,482,"left")
+        end
+        action(937,510,"Open",row==1)
+    elseif chart then
+        local bpmY=detailTitle(current)
+        if chart.bpm and chart.bpm>0 then
+            ui.text(math.floor(chart.bpm+.5).." BPM",846,bpmY,22,ui.blue,199,"left")
+        end
+        ui.sprite(row==5 and "Focus" or "Row",1150,165,82,82)
+        ui.image("Heart"):SetColor(favorite and (row==5 and ui.white or ui.coral) or ui.blue)
+        ui.sprite("Heart",1150,165,40,40)
+        local from = chartPage()
+        if #levels>5 then
+            for _,x in ipairs({1070,1153}) do
+                ui.sprite("Row",x,255,75,44)
+                ui.text(x<1113 and "<" or ">",x,258,25,ui.white)
+            end
+        end
+        local colors = {ui.blue,ui.gold,ui.coral,ui.white,ui.blue}
+        for i=from,math.min(from+4,#levels) do
+            local entry, y = levels[i],311+(i-from)*56
+            local color, selected = colors[entry.id+1], i==difficulty
+            if selected and row==2 then rect(937,y,518,56,ui.white) end
+            if selected then rect(937,y,510,48,color)
+            else
+                ui.sprite("Row",937,y,510,48)
+                rect(686,y,8,48,color)
+            end
+            ui.text(entry.label,709,y+5,25,selected and ui.ink or ui.white,332,"left")
+            ui.text("Lv. "..entry.level,1168,y+5,24,selected and ui.ink or color,110,"right")
+        end
+        action(808,248,"Play",row==3)
+        action(1067,248,"Practice",row==4)
+    end
+    if errorText then ui.text(errorText,935,571,21,ui.gold,495) end
 end
 
 function draw()
@@ -462,51 +627,6 @@ function draw()
         ui.text(list and empty[tab] or "Scanning songs…",640,492,36)
         return
     end
-    if path ~= "" then ui.text((tab == 1 and "<  " or "")..path,115,150,22,ui.blue,348,"left") end
-    local chart = levels[difficulty]
-    local position = (index+1).." / "..count
-    if chart and chart.bpm and chart.bpm > 0 then
-        position = math.floor(chart.bpm+.5).." BPM      "..position
-    end
-    ui.text(errorText or position,1167,150,22,errorText and ui.gold or ui.blue,341,"right")
-    jacket(-1)
-    jacket(1)
-    jacket(0)
-    if count > 1 then
-        ui.text("<",109,270,42,row == 1 and ui.gold or ui.blue)
-        ui.text(">",1171,270,42,row == 1 and ui.gold or ui.blue)
-    end
-    ui.text(node.SongTitle,640,443,40,ui.white,976)
-    if chart then
-        local first,n,step,left = slots()
-        local colors = {ui.blue,ui.gold,ui.coral,ui.white,ui.blue}
-        if #levels > 5 then
-            ui.text("<",109,529,36,ui.gold)
-            ui.text(">",1171,529,36,ui.gold)
-        end
-        for i=0,n-1 do
-            local entry, selected = levels[first+i], difficulty == first+i
-            local x, w = left+i*step,step-14
-            local color = colors[entry.id+1]
-            if selected then
-                if row == 2 then rect(x,521,w+10,94,ui.white) end
-                rect(x,521,w,84,color)
-            else
-                ui.sprite("Row",x,521,w,84)
-                rect(x,482,w,5,color)
-            end
-            ui.text(entry.label,x,518,24,selected and ui.ink or ui.white,w-16)
-            ui.text("Lv. "..entry.level,x,554,21,selected and ui.ink or color,w-16)
-        end
-        action(316,"Play",3)
-        action(640,"Practice",4)
-        action(964,favorite and (row == 5 and "Remove" or "Saved") or "Favorite",5)
-        ui.image("Heart"):SetColor(favorite and (row == 5 and ui.white or ui.coral) or ui.blue)
-        ui.sprite("Heart",858,629,30,30)
-    elseif sleeves[0] then
-        local folder = sleeves[0]
-        ui.text(errorText or folder.total..(folder.total == 1 and " song" or " songs"),640,502,28,ui.gold)
-        ui.text(table.concat(folder.sample or {}, "     /     "),640,551,23,ui.blue,943)
-        action(640,"Open",1)
-    end
+    drawList()
+    drawDetails()
 end

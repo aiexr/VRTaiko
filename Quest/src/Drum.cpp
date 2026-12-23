@@ -106,6 +106,7 @@ void Drum::resetTracking()
     pulses = {};
     tick = false;
     direction = None;
+    scrollDelay = scrollHeld = 0;
     syncControls = true;
     adjustment = {};
 }
@@ -157,6 +158,36 @@ void Drum::update(Input next, float dt)
         {
             click=pointers[h];
             clickHand=h;
+        }
+    }
+    // Only a tilt begun on the song list can repeat. Do not carry a
+    // held direction through a click, a folder change, or a tracking stall.
+    bool scroll = songScroll && menu && !pitch.editing && !openOrReset &&
+        !next.ok && !next.back && !screenClick && !syncControls &&
+        std::abs(next.y)>std::abs(next.x) && dt>0 && dt<=.08f;
+    if (!scroll || (direction!=Down && direction!=UpArrow) || std::abs(next.y)<.45f)
+        scrollDelay = scrollHeld = 0;
+    else
+    {
+        Key tilt=next.y>0 ? UpArrow : Down;
+        if (tilt!=direction && std::abs(next.y)>.65f)
+            move=direction=tilt;
+        if (move!=None)
+        {
+            scrollHeld=0;
+            scrollDelay=.34f;
+        }
+        else if (scrollDelay>0 && direction==tilt)
+        {
+            scrollHeld+=dt;
+            scrollDelay-=dt;
+            if (scrollDelay<=0)
+            {
+                move=direction;
+                float pressure=std::clamp((std::abs(next.y)-.55f)/.42f,0.f,1.f);
+                float ramp=std::clamp((scrollHeld-.34f)/1.55f,0.f,1.f);
+                scrollDelay=std::max(.001f,scrollDelay+1.f/(5+pressure*(3+17*ramp)));
+            }
         }
     }
     input = next;

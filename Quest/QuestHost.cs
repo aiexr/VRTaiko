@@ -14,7 +14,7 @@ internal sealed class QuestHost : IDisposable {
 		[MarshalAs(UnmanagedType.LPUTF8Str)] string? filesDir);
 	[DllImport("taikoxr")]
 	private static extern long quest_frame(nint app, int texture, float aspect, int score, int combo, int menu,
-		int view, [In] LaneNote[] notes, int count, int good, int ok, int miss);
+		int view, [In] LaneNote[] notes, int count, int good, int ok, int miss, int balloon);
 	[DllImport("taikoxr")]
 	private static extern InstallCommand quest_install_frame(nint app, InstallPhase phase, int percent);
 	[DllImport("taikoxr")]
@@ -76,20 +76,25 @@ internal sealed class QuestHost : IDisposable {
 
 	public bool Present(int texture, float aspect, CInputKeyboard_Android keyboard) {
 		var play = global::OpenTaiko.OpenTaiko.stageGameScreen;
+		if (play != null) play.actBalloon.ExternalDisplay = true;
 		bool playing = play != null && global::OpenTaiko.OpenTaiko.rCurrentStage == play;
 		var config = global::OpenTaiko.OpenTaiko.ConfigIni;
 		int view = !playing || config.ArcadeMode ? 0 : config.HorizontalTrack ? 2 : config.HitAhead ? 3 : 1;
 		int count = view != 0 && global::OpenTaiko.OpenTaiko.TJA is { } chart ? LaneNote.Capture(chart, notes) : 0;
-		// Bit 0 selects menu input. Bit 1 enables direct picking for opted-in stages.
+		// Opt in to picking and held vertical input separately, per frame.
 		int menu = !playing || play!.bPAUSE ? 1 : 0;
 		if (!playing && LuaInputFunc.PointerEnabled) menu |= 2;
+		if (!playing && LuaInputFunc.SongScrollEnabled) menu |= 4;
+		LuaInputFunc.SongScrollEnabled = false;
 		long pulses = quest_frame(_app, texture, aspect,
 			playing ? play!.CChartScore[0].nScore : -1,
 			playing ? play!.actCombo.nCurrentCombo[0] : 0,
 			menu, view, notes, count,
 			playing ? play!.nHitCount_ExclAuto.Perfect : 0,
 			playing ? play!.nHitCount_ExclAuto.Great : 0,
-			playing ? play!.nHitCount_ExclAuto.Miss : 0);
+			playing ? play!.nHitCount_ExclAuto.Miss : 0,
+			playing && !play!.bPAUSE && play.chipCurrentProcessingRollChip[0].Count > 0
+				? LaneNote.BalloonRemaining(play.chipCurrentProcessingRollChip[0], play.GetChartTimeNow(0)) : 0);
 		if (pulses < 0) return false;
 		// High word carries a single trigger edge, low word holds four USB keys.
 		LuaInputFunc.PointerEnabled = false;

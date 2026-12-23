@@ -5,6 +5,7 @@ using FDK;
 namespace OpenTaiko;
 
 internal class CActImplBalloon : CActivity {
+	internal bool ExternalDisplay { get; set; }
 
 
 	public CActImplBalloon() {

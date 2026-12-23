@@ -1556,6 +1556,8 @@ internal partial class CStagePlayDrumsScreen : CStagePlayScreenCommon {
 						msBarRollProgress += nowTime - chkChip.nSoundTimems;
 					continue;
 				}
+				// An external counter keeps the playable note in the lane instead of swapping in skin sprites.
+				if (actBalloon.ExternalDisplay) continue;
 				if (!(chkChip.nRollCount > 0 || NotesManager.IsKusudama(chkChip))) {
 					continue;
 				}

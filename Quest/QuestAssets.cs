@@ -10,19 +10,22 @@ internal static class QuestAssets {
 	internal const string JournalName = ".quest-extracting";
 	private const string SaveTemplate = "__init__/Saves.db3";
 
-	// Only replace known factory scripts. Preserve player edits across upgrades.
-	private static bool IsStockScript(string rel, string path) {
-		var hash = rel switch {
-			"System/Matsuri/Modules/Stages/songs/Script.lua" => "3216BA54B63C105BCC6B917431ED713FCE0A36D5CE6B77C07E33A80A36D29979",
-			"System/Matsuri/Modules/Stages/_title/Script.lua" => "1D3E0E3B19EDBA1A1177B265C5AC35B781B1D6524BE3A2CCDD700919F7400A38",
-			"System/Matsuri/Modules/ROActivities/config_ui/Script.lua" => "D8A6F565FA37063B77A9952D73962CE9C3AFD190CC4A074C57E7E911B83AC697",
+	// Only replace known factory assets. Preserve player edits across upgrades.
+	private static bool IsStockAsset(string rel, string path) {
+		string[]? hashes = rel switch {
+			"System/Matsuri/Modules/Stages/songs/Script.lua" => [
+				"3216BA54B63C105BCC6B917431ED713FCE0A36D5CE6B77C07E33A80A36D29979",
+				"E5E81389F44C239B1551BE1A370836914D026D1EC84CD77987783A5997F339B6"],
+			"System/Matsuri/SkinConfig.ini" => ["A3C8F0B1ABDA9367B127AA86632E918D8F3780417F833A53DEA43886C88EF32A"],
+			"System/Matsuri/Modules/Stages/_title/Script.lua" => ["1D3E0E3B19EDBA1A1177B265C5AC35B781B1D6524BE3A2CCDD700919F7400A38"],
+			"System/Matsuri/Modules/ROActivities/config_ui/Script.lua" => [
+				"D8A6F565FA37063B77A9952D73962CE9C3AFD190CC4A074C57E7E911B83AC697",
+				"EC53FAC3F860E057468D7A574A91C07FE7D6E71576F64C15245ECA420D7366E0"],
 			_ => null
 		};
-		if (hash == null) return false;
+		if (hashes == null) return false;
 		using var input = File.OpenRead(path);
-		var installed = Convert.ToHexString(SHA256.HashData(input));
-		return installed == hash || (rel == "System/Matsuri/Modules/ROActivities/config_ui/Script.lua" &&
-			installed == "EC53FAC3F860E057468D7A574A91C07FE7D6E71576F64C15245ECA420D7366E0");
+		return Array.IndexOf(hashes, Convert.ToHexString(SHA256.HashData(input))) >= 0;
 	}
 
 	// A single writer extracts the index in order. Record the path before creating a
@@ -58,7 +61,7 @@ internal static class QuestAssets {
 			const string init = "__init__/";
 			string dst = Path.Combine(root, rel.StartsWith(init, StringComparison.Ordinal) ? ".init/" + rel[init.Length..] : rel);
 			bool exists = File.Exists(dst);
-			bool upgrade = exists && IsStockScript(rel, dst);
+			bool upgrade = exists && IsStockAsset(rel, dst);
 			// A shorter script, even an exact prefix, can be a deliberate edit. Without
 			// a pending write, repair only empty files that cannot serve as boot data.
 			if (exists && !resume && !upgrade && ((rel != SaveTemplate && CoreSkinName(rel, out _).IsEmpty) || new FileInfo(dst).Length != 0)) return;
