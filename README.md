@@ -25,6 +25,7 @@ Quit VRTaiko and [download the latest APK](https://github.com/aiexr/VRTaiko/rele
 ## Features
 
 - Arcade, Toward you and Right to left views
+- Selectable refresh rates up to 120 Hz on supported headsets
 - Adjustable note speed per chart or for all songs
 - Practice from any point at 50–150% playback speed
 - [Adjustable drum position, stick angle and player height](Quest/README.md#drum-setup)
