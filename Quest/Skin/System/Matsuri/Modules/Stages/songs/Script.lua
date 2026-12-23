@@ -129,8 +129,15 @@ local function drawPractice()
 end
 
 local keyboard = require("songsearch")
-local tabs = {"Library", "Favorites", "Recent", "Search"}
-local function tabX(i) return 640+(i-2.5)*278 end
+local levelMenu = require("levels")
+local tabs = {"Library", "Favorites", "Recent", "Level", "Search"}
+local tabX = {196, 444, 682, 888, 1100}
+local tabWidth = {222, 254, 208, 184, 218}
+local defaults = {course=-1,rating=-1,order=0}
+local filter = defaults
+local function filtered()
+    return filter.course>=0 or filter.rating>=0 or filter.order~=0
+end
 local query, search, focus, savedCursor = "", nil, 1, 0
 local tab, collection, cursor = 1, nil, 0
 local count, index, path, favorite = 0, 0, "", false
@@ -182,6 +189,21 @@ local function restoreFolder(folder)
     list:Move(slot-current)
 end
 
+local function browsingResults()
+    return query~="" or filtered()
+end
+
+local function chartLabel(source,d)
+    local name = source.ChartName
+    return name and name~="" and name or names[d+1]
+end
+
+local function sortedLabel(i)
+    if filter.order==0 then return end
+    local item = search:ChartAt(i)
+    return chartLabel(item.Source,item.Course).."   Lv. "..item.Chart.Level
+end
+
 local function at(offset)
     if count == 0 then return end
     if collection then return collection[(cursor + offset) % count] end
@@ -198,7 +220,7 @@ local function loadCovers()
         if sleeve and sleeve.item == item then
             old[i] = nil
         else
-            sleeve = {item=item, title=item.SongTitle, folder=item.IsFolder}
+            sleeve = {item=item, title=item.SongTitle, folder=item.IsFolder, chart=sortedLabel(i)}
             if item.IsFolder then sleeve.total = item.RecursiveVisibleSongCount end
         end
         if not coverDelay and not sleeve.requested and item.HasPreimage then
@@ -228,7 +250,7 @@ local function selectSong(moving)
     path = ""
     if not node then row = 0; return end
     local parent = node.Parent
-    if tab == 1 and query == "" and parent and not parent.IsRoot then
+    if tab == 1 and not browsingResults() and parent and not parent.IsRoot then
         local folder, id = folderKey(parent), key(node)
         local mark = bookmarks[folder]
         if not moving and mark and mark.id == id then
@@ -252,13 +274,19 @@ local function selectSong(moving)
             end
         end
     elseif node.IsSong then
+        if filter.order~=0 then
+            local item = search:ChartAt(index)
+            local chart = item.Chart
+            levels[1] = {id=item.Course,source=item.Source,label=chartLabel(item.Source,item.Course),
+                         level=chart.Level,bpm=chart.BPM}
+            return
+        end
         for i=0,node.VariantCount-1 do
             local source = node:Variant(i)
             for d=0,4 do
                 local chart = source:GetChart(d)
-                if chart and (query == "" or search:Matches(source,d)) then
-                    local label = source.ChartName
-                    if not label or label == "" then label = names[d+1] end
+                if chart and (not browsingResults() or search:Matches(source,d)) then
+                    local label = chartLabel(source,d)
                     levels[#levels+1] = {id=d, source=source, label=label, level=chart.Level, bpm=chart.BPM}
                 end
             end
@@ -273,23 +301,58 @@ end
 
 local function openTab(nextTab)
     if nextTab ~= tab then cursor = 0
-    elseif query ~= "" then cursor = savedCursor end
-    query, search, focus = "", nil, nextTab
+    elseif browsingResults() then cursor = savedCursor end
+    query, search, focus, filter = "", nil, nextTab, defaults
     tab, collection = nextTab, nil
     if tab == 2 then collection = list:GetFavorites()
     elseif tab == 3 then collection = list:GetRecentlyPlayed() end
     selectSong()
 end
 
-local function beginSearch()
+local function beginSearch(levelsOnly)
     saveBookmarks()
     closePreview()
     if not search then
         savedCursor = cursor
         search = list:CreateSearch(collection)
     end
-    keyboard.open(search,query,query ~= "" and cursor or 0)
-    mode = "search"
+    if levelsOnly then
+        levelMenu.open(search,query,filter)
+        mode = "levels"
+    else
+        keyboard.open(search,query,browsingResults() and cursor or 0,sortedLabel)
+        mode = "search"
+    end
+end
+
+local function clearSearch()
+    if query=="" or not filtered() then return openTab(tab) end
+    query,cursor,collection = "",0,search:Find("")
+    selectSong()
+end
+
+local function editLevels(x,y)
+    local action,choice,jump = levelMenu.update(x,y)
+    if not action then return end
+    levelMenu.close()
+    mode,focus = "songs",tab
+    if action=="back" then
+        if not browsingResults() then search=nil end
+        row,delay = node and 1 or 0,.24
+        ui.sound("Cancel")
+        return
+    end
+    ui.sound("Decide")
+    if query=="" and choice.course<0 and choice.rating<0 and choice.order==0 then
+        return openTab(tab)
+    end
+    filter = choice
+    search:SetFilter(filter.course,filter.rating,filter.order)
+    collection = search:Find(query)
+    cursor = jump and search:FirstAtLevel(jump) or 0
+    selectSong()
+    if jump then first = math.max(0,math.min(index,count-visible)) end
+    if not node then focus = 4 end
 end
 
 local function editSearch(x,y)
@@ -298,14 +361,14 @@ local function editSearch(x,y)
     keyboard.close()
     mode, focus = "songs",tab
     ui.sound(action=="cancel" and "Cancel" or "Decide")
-    if action=="clear" then
-        openTab(tab)
+    if action=="clear" and query~="" then
+        clearSearch()
     elseif action=="apply" then
         query, collection, cursor = text, matches, selected
         selectSong()
     else
         -- Typing changes the matching difficulty mask, even when we cancel.
-        if query ~= "" then search:Find(query) else search = nil end
+        if browsingResults() then search:Find(query) else search = nil end
         row, delay = node and 1 or 0, .24
     end
 end
@@ -328,7 +391,7 @@ function activate()
     mode, row, delay = "songs", 1, .24
     if IsSongsEnumDone() then
         if not list then refresh()
-        elseif query ~= "" then
+        elseif browsingResults() then
             favorite = node and node.IsFavorite
         elseif collection then
             local previous, level = node and node.UniqueId, difficulty
@@ -347,7 +410,8 @@ end
 function afterSongEnum()
     deactivate()
     keyboard.close()
-    query, search = "",nil
+    levelMenu.close()
+    query, search, filter = "",nil,defaults
     mode, list, node, collection, count = "songs", nil, nil, nil, 0
 end
 
@@ -385,14 +449,12 @@ local function toggleFavorite()
     favorite, errorText = node.IsFavorite, nil
     ui.sound(favorite and "Decide" or "Cancel")
     if tab == 2 then
-        if query == "" then openTab(2)
+        if not browsingResults() then openTab(2)
         else
-            collection:RemoveAt(cursor)
-            if collection.Count == 0 then openTab(2)
-            else
-                search:Remove(node)
-                selectSong()
-            end
+            -- A level-sorted favorite can have several rows for the same song.
+            search:Remove(node)
+            collection = search:Find(query)
+            selectSong()
         end
     end
 end
@@ -426,19 +488,21 @@ end
 local function pick(x,y)
     if math.abs(y-64) <= 44 then
         for i=1,#tabs do
-            if math.abs(x-tabX(i)) <= 136 then
+            if math.abs(x-tabX[i]) <= tabWidth[i]/2 then
                 ui.sound("Move")
-                if i==4 then beginSearch() else openTab(i) end
+                if i>=4 then beginSearch(i==4) else openTab(i) end
                 return
             end
         end
     end
+    if browsingResults() and x>=84 and x<=641 and math.abs(y-129)<25 then
+        if x>=518 then clearSearch() else beginSearch(query=="") end
+        return
+    end
     if not node then return end
     if x >= 84 and x <= 641 then
         local slot = math.floor((y-rowY+rowHeight/2)/rowHeight)
-        if query ~= "" and math.abs(y-129)<25 then
-            if x >= 518 then openTab(tab) else beginSearch() end
-        elseif tab == 1 and path ~= "" and math.abs(y-129)<25 then
+        if tab == 1 and path ~= "" and math.abs(y-129)<25 then
             if list:CloseFolder() then ui.sound("Cancel"); selectSong() end
         elseif slot >= 0 and slot < visible and first+slot < count then
             row = 1
@@ -475,9 +539,10 @@ function update()
     end
     if mode == "practice" then return practiceOptions(x,y) end
     if mode == "search" then return editSearch(x,y) end
+    if mode == "levels" then return editLevels(x,y) end
     if ui.cancel() then
         ui.sound("Cancel")
-        if query ~= "" then openTab(tab)
+        if browsingResults() then clearSearch()
         elseif list and tab ~= 1 then openTab(1)
         elseif list and list:CloseFolder() then selectSong()
         else
@@ -491,13 +556,13 @@ function update()
     local dx, dy, confirm = ui.axis(true), ui.axis(false), ui.confirm()
     if x then
         confirm = pick(x,y)
-        if mode=="search" then return end
+        if mode~="songs" then return end
     elseif row == 0 then
         if dx ~= 0 then
             focus = ui.move(focus,dx,#tabs)
-            if focus~=4 and focus~=tab then openTab(focus); row = 0 end
-        elseif confirm and focus==4 then return beginSearch()
+        elseif confirm and focus>=4 then return beginSearch(focus==4)
         elseif confirm or dy > 0 then
+            if focus<4 and focus~=tab then openTab(focus) end
             focus = tab
             if node then row = 1; ui.sound("Decide") end
         end
@@ -582,11 +647,19 @@ local function action(x,width,label,active)
     ui.text(label,x,632,26,ui.white,width+24)
 end
 
-local function drawList()
-    if query ~= "" then
-        ui.text(query,96,138,21,ui.gold,414,"left")
+local function drawScope()
+    if browsingResults() then
+        local parts = {}
+        if query~="" then parts[#parts+1] = query end
+        if filter.course>=0 then parts[#parts+1] = names[filter.course+1] end
+        if filter.rating>=0 then parts[#parts+1] = "Lv. "..filter.rating end
+        if filter.order~=0 then parts[#parts+1] = filter.order==1 and "Low first" or "High first" end
+        ui.text(table.concat(parts,"   "),96,138,21,ui.gold,414,"left")
         ui.text("Clear",578,138,21,ui.blue)
     elseif path ~= "" then ui.text((tab==1 and "<  " or "")..path,96,131,22,ui.blue,530,"left") end
+end
+
+local function drawList()
     for i=first,math.min(first+visible,count)-1 do
         local sleeve = sleeves[i]
         if sleeve then
@@ -598,7 +671,7 @@ local function drawList()
                 rect(88+4*settle,y,8+8*settle,70,row==1 and ui.gold or ui.blue)
             end
             cover(sleeve,131,y,54)
-            local subtitle = sleeve.folder and (sleeve.total..(sleeve.total==1 and " song" or " songs")) or sleeve.item.Subtitle
+            local subtitle = sleeve.folder and (sleeve.total..(sleeve.total==1 and " song" or " songs")) or sleeve.chart or sleeve.item.Subtitle
             if subtitle and subtitle~="" then
                 ui.text(subtitle,178,y+29,17,selected and ui.ink or ui.blue,409,"left")
             end
@@ -693,17 +766,19 @@ function draw()
     if mode == "scores" then return scores.draw(node.SongTitle,levels[difficulty]) end
     if mode == "practice" then return drawPractice() end
     if mode == "search" then return keyboard.draw() end
+    if mode == "levels" then return levelMenu.draw() end
     ui.sprite("Panel",640,360,1176,692)
     for i,title in ipairs(tabs) do
-        local x = tabX(i)
-        if row==0 and i==focus then ui.sprite("Focus",x,64,264,76) end
-        if i==tab then rect(x,97,232,6,ui.gold) end
-        ui.text(title,x,75,28,(i==tab or (row==0 and i==focus)) and ui.white or ui.blue,246)
+        local x,w = tabX[i],tabWidth[i]
+        if row==0 and i==focus then ui.sprite("Focus",x,64,w,76) end
+        if i==tab or (i==4 and filtered()) or (i==5 and query~="") then rect(x,97,w-22,6,ui.gold) end
+        ui.text(title,x,75,28,(i==tab or (row==0 and i==focus)) and ui.white or ui.blue,w+10)
     end
+    drawScope()
     if not list or not node then
         local empty = {"No songs found", "No favorites yet", "No recent songs"}
         ui.sprite("Record",640,303,234,234)
-        ui.text(list and empty[tab] or "Scanning songs…",640,492,36)
+        ui.text(list and (browsingResults() and "No matching songs" or empty[tab]) or "Scanning songs…",640,492,36)
         return
     end
     drawList()

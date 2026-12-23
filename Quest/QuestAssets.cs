@@ -13,7 +13,9 @@ internal static class QuestAssets {
 	// Only replace known factory assets. Preserve player edits across upgrades.
 	private static bool IsStockAsset(string rel, string path) {
 		string[]? hashes = rel switch {
+			"System/Matsuri/Modules/Lib/songsearch.lua" => ["656444B8EEF3BA9D41EA81F5116CB8B8EA0C7BB6C3F29FB1C47096CA50DADCE2"],
 			"System/Matsuri/Modules/Stages/songs/Script.lua" => [
+				"0F11501C4C2DA11C9CBBAED9E40B7F624E344F7F0D3F2C7B6BAC933CA96DCF07",
 				"14FAE9C2D9992EF4AF0B1BD7BEC8DAB1FAF2D3F452AF32B6A5EC16AF8698999F",
 				"29A26F980AE701A068AB4FEDC95A5C354B55AEF0AE1C1104FD42496998D56094",
 				"3216BA54B63C105BCC6B917431ED713FCE0A36D5CE6B77C07E33A80A36D29979",

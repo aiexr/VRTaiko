@@ -33,7 +33,7 @@ public sealed class QuestSongSearchTests : IClassFixture<OpenTaikoTests.TjaFixtu
 				var song = new CSongListNode { nodeType = CSongListNode.ENodeType.SCORE };
 				song.ldTitle.SetString("default", title);
 				Array.Fill(song.nLevel, -1);
-				song.nLevel[0] = 1;
+				song.nLevel[0] = version == "Sunset" ? 5 : 1;
 				song.score[0] = new CScore();
 				song.score[0]!.ChartInfo.ArtistName = "Day Break";
 				song.score[0]!.ChartInfo.strBGMFileName = title + ".ogg";
@@ -60,6 +60,28 @@ public sealed class QuestSongSearchTests : IClassFixture<OpenTaikoTests.TjaFixtu
 			Assert.True(search.Matches(harbor, 3));
 			Assert.Empty(search.Find("oni easy"));
 			Assert.Empty(list.CreateSearch([harbor]).Find("tokyo"));
+			Assert.Equal(new[] { 1, 5, 8 }, search.Levels("", -1));
+			Assert.Equal(new[] { 5 }, search.Levels("sunset", 0));
+			Assert.Equal(new[] { 8 }, search.Levels("", 3));
+			search.SetFilter(-1, 5, 0);
+			Assert.Empty(search.Find("Dawn"));
+			Assert.Same(tokyo, Assert.Single(search.Find("tokyo")));
+			Assert.False(search.Matches(tokyo.Variant(0), 0));
+			Assert.True(search.Matches(tokyo.Variant(1), 0));
+			search.SetFilter(3, -1, 0);
+			Assert.Same(harbor, Assert.Single(search.Find("")));
+			Assert.False(search.Matches(harbor, 0));
+			search.SetFilter(-1, -1, -1);
+			Assert.Equal(4, search.Find("").Count);
+			Assert.Equal(3, search.ChartAt(0)!.Course);
+			Assert.Same(tokyo.Variant(1), search.ChartAt(1)!.Source);
+			Assert.Equal(2, search.FirstAtLevel(1));
+			search.SetFilter(-1, -1, 1);
+			Assert.Equal(4, search.Find("").Count);
+			Assert.Equal(3, search.FirstAtLevel(8));
+			search.Remove(tokyo);
+			Assert.Equal(new[] { harbor, harbor }, search.Find(""));
+			Assert.Null(search.ChartAt(2));
 			Assert.True(list.OpenFolder());
 			Assert.Empty(list.CreateSearch(null).Find("Harbor"));
 			Assert.True(list.CloseFolder());
@@ -98,8 +120,16 @@ public sealed class QuestSongSearchTests : IClassFixture<OpenTaikoTests.TjaFixtu
 			end
 			local first,second=song("A"),song("B")
 			local index={Ready=true}
-			function index:Find(q) self.query=q; return {Count=1,[0]=second} end
-			function index:Matches(source,d) return self.query=="Q" and d==3 and source==second end
+			function index:Find(q)
+			    self.query=q
+			    if self.course==2 then return {Count=0} end
+			    return {Count=1,[0]=second}
+			end
+			function index:Levels(q,d) return {Count=1,[0]=4} end
+			function index:SetFilter(d,n,order) self.course=d; self.rating=n; self.order=order end
+			function index:Matches(source,d)
+			    return (self.query=="Q" or self.course==3) and d==3 and source==second
+			end
 			function RequestSongList()
 			    return {PageCount=1,PageIndex=0,GetSongNodeAtOffset=function() return first end,
 			        CreateSearch=function(_,collection) assert(not collection); return index end}
@@ -118,6 +148,54 @@ public sealed class QuestSongSearchTests : IClassFixture<OpenTaikoTests.TjaFixtu
 			activate(); press("Escape")
 			press(nil,808,625)
 			assert(played=="A0")
+			-- Filter to Extreme by stick. Passing over other tabs keeps the original scope.
+			activate()
+			press("LeftArrow"); press("LeftArrow"); press("LeftArrow"); press("Return")
+			press("LeftArrow"); press("LeftArrow"); press("Return")
+			press("UpArrow"); press("Return")
+			press(nil,808,625)
+			assert(played=="B3")
+			-- An empty difficulty can be cleared even when there are no rows.
+			activate()
+			press(nil,888,64); press(nil,733,128); press(nil,1012,625)
+			press(nil,578,129); press(nil,808,625)
+			assert(played=="A0")
+			""");
+	}
+
+	[Fact]
+	public void LevelMenuSupportsExactFiltersAndJumpingAcrossPages() {
+		using var lua = new Lua();
+		lua["modules"] = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Quest/Skin/System/Matsuri/Modules"));
+		lua.DoString("""
+			package.path = modules.."/Lib/?.lua;"..package.path
+			local ui = require("harbor")
+			local menu = require("levels")
+			ui.sound = function() end
+			ui.cancel = function() return false end
+			local index = {Levels=function(_,text,d)
+			    assert(text=="sea")
+			    local levels={Count=d==-1 and 12 or 1}
+			    for i=0,levels.Count-1 do levels[i]=i+1 end
+			    return levels
+			end}
+			local defaults={course=-1,rating=-1,order=0}
+			menu.open(index,"sea",defaults)
+			menu.update(1105,350) -- Next page
+			menu.update(733,310) -- 11
+			menu.update(1012,488)
+			local action,choice,jump=menu.update(780,625)
+			assert(action=="apply" and jump==11 and choice.order==-1 and choice.rating==-1)
+			menu.open(index,"sea",defaults)
+			menu.update(547,128)
+			menu.update(733,310)
+			action,choice,jump=menu.update(1058,625)
+			assert(not jump and choice.course==1 and choice.rating==1 and choice.order==0)
+			menu.open(index,"sea",choice)
+			menu.update(501,625)
+			action,choice=menu.update(1012,625)
+			assert(choice.course==-1 and choice.rating==-1 and choice.order==0)
+			menu.close()
 			""");
 	}
 

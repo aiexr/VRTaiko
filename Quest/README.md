@@ -26,6 +26,12 @@ To slow the music down, choose **Practice** on the song screen. Select a spot on
 
 Choose **Scores** beside **Practice** to see your best and the last 50 plays on that difficulty. Select a run for hit counts, max combo, view and note speed. Earlier versions kept your play count and best result. Individual runs appear from 0.7.11 onward.
 
+## Difficulty filters
+
+Select **Level** above the song list. Choose a difficulty, a number or both, then **Apply**. Filters cover the current folder and its subfolders, Favorites, Recent or your search results.
+
+**Low first** and **High first** list each chart separately. Pick a number and choose **Jump to** to start there and keep browsing other levels. **Library** groups difficulties under each song again.
+
 ## Song search
 
 Select **Search** above the song list. Point at the keys and pull the trigger, or move with the thumbstick and press **A**. Search covers the current folder and its subfolders, or just **Favorites** or **Recent** when you’re in those tabs.

@@ -43,8 +43,8 @@
 
   <PropertyGroup Condition="'$(Quest)' == 'true'">
     <ApplicationId>dev.opentaiko.quest</ApplicationId>
-    <ApplicationVersion>12</ApplicationVersion>
-    <ApplicationDisplayVersion>0.7.11</ApplicationDisplayVersion>
+    <ApplicationVersion>13</ApplicationVersion>
+    <ApplicationDisplayVersion>0.7.12</ApplicationDisplayVersion>
     <AndroidManifest>../Quest/HostedManifest.xml</AndroidManifest>
     <SupportedOSPlatformVersion>32</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>

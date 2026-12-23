@@ -63,8 +63,8 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 			QuestAssets.Extract(root, index.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				name => apk.GetEntry("assets/" + name)!.Open());
 			foreach (string file in playerFiles) Assert.Equal("player data", File.ReadAllText(Path.Combine(root, file)));
-			foreach (var module in new[] { "Stages/_title", "Stages/songs", "ROActivities/config_ui" }) {
-				var path = $"System/Matsuri/Modules/{module}/Script.lua";
+			foreach (var module in new[] { "Stages/_title/Script.lua", "Stages/songs/Script.lua", "ROActivities/config_ui/Script.lua", "Lib/songsearch.lua" }) {
+				var path = $"System/Matsuri/Modules/{module}";
 				var file = Path.Combine(root, path);
 				Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 				old.GetEntry("assets/" + path)!.ExtractToFile(file, overwrite: true);
@@ -73,7 +73,7 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 				Upgrade();
 				using var reader = new StreamReader(apk.GetEntry("assets/" + path)!.Open());
 				var current = reader.ReadToEnd();
-				if (module == "Stages/songs") Assert.NotEqual(original, current);
+				if (module is "Stages/songs/Script.lua" or "Lib/songsearch.lua") Assert.NotEqual(original, current);
 				Assert.Equal(current, File.ReadAllText(file));
 				File.WriteAllText(file, original + "\n-- customized");
 				Upgrade();

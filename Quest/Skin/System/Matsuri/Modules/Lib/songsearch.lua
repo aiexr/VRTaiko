@@ -3,6 +3,7 @@ local keyboard = {}
 local letters = {"1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM"}
 local marks = {"!@#$%^&*()","-_=+[]{}|~",":;\"'?,./\\","<>`!@#&"}
 local keys, line, column, text, results, selection, index
+local chartLabel
 local function layout(symbols)
     keys = {
         {{"Clear", 916, 158}, {"Done", 1100, 180}},
@@ -23,7 +24,8 @@ local function filter()
     selection = 0
 end
 
-function keyboard.open(search, query, cursor)
+function keyboard.open(search, query, cursor, sortedLabel)
+    chartLabel = sortedLabel
     layout(false)
     index, text, line, column = search, query, 4, 1
     filter()
@@ -31,7 +33,7 @@ function keyboard.open(search, query, cursor)
 end
 
 function keyboard.close()
-    index, results = nil, nil
+    index, results, chartLabel = nil, nil, nil
 end
 
 -- Clicks and thumbstick navigation share the same key geometry.
@@ -107,7 +109,7 @@ function keyboard.draw()
                     ui.text(results and "No matching songs" or "Searching…",x,y+12,28,ink)
                 else
                     local song = results[selection]
-                    local sub = song.Subtitle or ""
+                    local sub = chartLabel and chartLabel(selection) or song.Subtitle or ""
                     ui.text(song.SongTitle,242,y+(sub=="" and 11 or -3),25,ink,610,"left")
                     if sub~="" then ui.text(sub,242,y+29,18,active and ui.ink or ui.blue,610,"left") end
                     ui.text((selection+1).." / "..count,948,y+10,23,active and ui.ink or ui.gold,178)

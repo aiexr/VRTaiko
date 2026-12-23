@@ -1,6 +1,10 @@
 # VRTaiko releases
 
-## [0.7.11](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.11)
+## [0.7.12](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.12)
+
+- Choose **Level** in song select to filter by difficulty, sort charts by level or jump to a specific level.
+
+## [0.7.11](https://github.com/aiexr/VRTaiko/tree/v0.7.11)
 
 - Song select shows your best score for each difficulty. Choose **Scores** to review recent plays.
 - Results stay open until you press **A** or **B**.

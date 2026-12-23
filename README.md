@@ -13,6 +13,7 @@
 - Arcade, Toward you and Right to left views
 - Adjustable note speed for all songs or individual charts
 - Refresh rates up to **120 Hz** on supported Quest headsets
+- Difficulty filters and level sorting
 - Local scores and personal bests for each difficulty
 - Practice from any point at **50–150%** speed
 - [Adjustable drum position, stick angle and player height](Quest/README.md#drum-setup)
