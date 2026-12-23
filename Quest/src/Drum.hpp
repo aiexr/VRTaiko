@@ -58,8 +58,10 @@ struct CabinetPointer
 enum class Action { None, Select, Less, More, Save, Cancel, Reset };
 struct SetupPointer
 {
-    static constexpr float rowY(int i) { return .235f-.15f*i; }
-    static constexpr float minusX=.105f, plusX=.69f, actionY=-.255f;
+    static constexpr int rows=4;
+    static constexpr float z=-1.35f;
+    static constexpr float rowY(int i) { return .25f-.14f*i; }
+    static constexpr float minusX=.105f, plusX=.69f, actionY=-.34f;
     static constexpr float actionX(int i) { return (i-1)*.54f; }
     static constexpr Action actions[]{Action::Save,Action::Cancel,Action::Reset};
     Point point;
@@ -71,10 +73,10 @@ struct SetupPointer
 
 class StickPitch
 {
-    // Degrees for the stick, centimetres for both offsets from Head.
-    static constexpr std::array<int,3> limits{90,200,200};
+    // Degrees for the stick, centimetres for drum placement and player height.
+    static constexpr std::array<int,SetupPointer::rows> limits{90,200,200,200};
     std::string path;
-    std::array<int,3> saved{}, values{};
+    std::array<int,SetupPointer::rows> saved{}, values{};
     Point offset{0,0,-.34f};
     void preview();
     bool save() const;
@@ -85,6 +87,9 @@ public:
     int degrees() const { return values[0]; }
     int height() const { return values[1]; }
     int distance() const { return values[2]; }
+    int playerHeight() const { return values[3]; }
+    Point playerOffset() const { return {0,playerHeight()*.01f,0}; }
+    Controller worldHand(Controller hand) const { hand.grip=hand.grip+playerOffset(); return hand; }
     Point head() const { return Head+Point{0,height()*.01f,-distance()*.01f}; }
     Stick pose(const Controller& hand) const;
     void adjust(bool reset, bool apply, bool cancel, int step, int move);

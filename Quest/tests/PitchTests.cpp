@@ -142,7 +142,8 @@ static void strikes(const char* dir, int angle, float x, int hand, float lift, b
 static void preferences(const char* dir)
 {
     auto path=fs::path(dir)/"stick-pitch";
-    for (auto bad : {"","91","-91","7deg","1.0","9999999999999","5 3","5 201 0","5 -201 0","5 0 -201","5 0 201","5 1 2x"})
+    for (auto bad : {"","91","-91","7deg","1.0","9999999999999","5 3","5 201 0","5 -201 0","5 0 -201","5 0 201","5 1 2x",
+                     "5 1 2 ","5 1 2 -201","5 1 2 201","5 1 2 0 1"})
     {
         std::ofstream(path) << bad;
         assert(Drum(dir).pitch.degrees()==0);
@@ -301,6 +302,47 @@ static void placementLimits(const char* dir)
     }
 }
 
+static void playerHeight(const char* dir)
+{
+    std::ofstream(fs::path(dir)/"stick-pitch") << "0 12 0";
+    Drum game(dir);
+    assert(game.pitch.playerHeight()==0 && game.pitch.height()==12);
+    press(game,{},&Input::pitch);
+    Input laser;
+    laser.hands[0]={{SetupPointer::plusX,SetupPointer::rowY(3),-.25f},{},true};
+    laser.trigger[0]=true;
+    for (int i=0; i<600; ++i) game.update(laser,.01f);
+    assert(game.pitch.playerHeight()==200 && game.pitch.height()==12);
+    assert(game.pointers[0].row==3 && game.pointers[0].action==Action::More);
+    steps(game,{},-401);
+    assert(game.pitch.playerHeight()==-200);
+    press(game,{},&Input::pitch);
+    assert(game.pitch.playerHeight()==0 && game.pitch.height()==12);
+    steps(game,{},12);
+    press(game,{},&Input::ok);
+    Drum restored(dir);
+    assert(restored.pitch.playerHeight()==12);
+    assert(near(restored.pitch.head()-restored.pitch.playerOffset(),Head));
+    press(restored,{},&Input::pitch);
+    laser.trigger[0]=false;
+    restored.update(laser,.01f);
+    laser.trigger[0]=true;
+    restored.update(laser,.01f);
+    assert(restored.pitch.playerHeight()==13);
+    press(restored,{},&Input::back);
+    restored.resetTracking();
+    assert(restored.pitch.playerHeight()==12);
+    // Equal drum and eye offsets keep the physical strike position unchanged.
+    for (float lift : {.04f,-.01f}) restored.update(contact(.12f,lift,lift,0),.01f);
+    assert(restored.keys[0]==F && restored.keys[1]==J);
+    restored.menu=true;
+    restored.pointerAspect=16.f/9;
+    laser.hands[0].grip={0,CabinetPointer::y-.12f,-.25f};
+    restored.update(laser,.01f);
+    assert(near(restored.screenPointers[0].point,{0,CabinetPointer::y,CabinetPointer::z}));
+    assert(near(restored.sticks[0].base,{0,CabinetPointer::y,-.25f}));
+}
+
 static void holdPlacement()
 {
     Drum game;
@@ -373,7 +415,7 @@ static void laser(const char* dir)
     assert(!P::aim({}).visible);
     assert(!P::aim({{0,0,0},{0,1,0,0},true}).visible);
     assert(!P::aim({{1,0,0},{},true}).visible);
-    auto hit=P::aim({{.105f,-.265f,-.46f},{.229753f,0,0,.973249f},true});
+    auto hit=P::aim({{P::minusX,P::rowY(0)-.5f,P::z+1.f},{.229753f,0,0,.973249f},true});
     assert(hit.action==Action::Less && hit.row==0);
 }
 
@@ -385,6 +427,7 @@ int main()
     preferences(dir.c_str());
     placement(dir.c_str());
     placementLimits(dir.c_str());
+    playerHeight(dir.c_str());
     holdPlacement();
     laser(dir.c_str());
     for (int angle : {-30,0,30})

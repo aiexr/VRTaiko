@@ -696,25 +696,30 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
                 if (pointer.action==action && pointer.row==row) return true;
             return false;
         };
-        text(0,.405f,.062f,"Drum setup",gold);
-        const char* labels[]={"Stick angle","Drum height","Distance"};
-        int values[]={g.pitch.degrees(),g.pitch.height(),g.pitch.distance()};
-        for (int i=0; i<3; ++i)
+        // Keep the panel and its laser targets in the tracking frame during live adjustments.
+        const Point offset=g.pitch.playerOffset();
+        constexpr float z=SetupPointer::z;
+        shell({0,offset.y,-1.39f},{.84f,.47f,.004f},.04f,0x092839);
+        text(0,offset.y+.395f,.058f,g.pitch.saveFailed ? "Save failed" : "Drum setup",
+             g.pitch.saveFailed ? vermilion : gold,z-.01f);
+        const char* labels[]={"Stick angle","Drum height","Drum distance","Player height"};
+        int values[]={g.pitch.degrees(),g.pitch.height(),g.pitch.distance(),g.pitch.playerHeight()};
+        for (int i=0; i<SetupPointer::rows; ++i)
         {
-            float y=SetupPointer::rowY(i);
+            float y=offset.y+SetupPointer::rowY(i);
             bool selected=i==g.pitch.row;
-            box({0,y,-1.49f},{.79f,.058f,.003f},selected || hover(Action::Select,i) ? 0x16435b : 0x1f4855);
-            if (selected) box({-.78f,y,-1.48f},{.01f,.058f,.003f},cyan);
-            text(-.39f,y,.048f,labels[i],milk);
+            box({0,y,z-.03f},{.79f,.058f,.003f},selected || hover(Action::Select,i) ? 0x16435b : 0x1f4855);
+            if (selected) box({-.78f,y,z-.02f},{.01f,.058f,.003f},cyan);
+            text(-.39f,y,.048f,labels[i],milk,z-.01f);
             char value[16];
             std::snprintf(value,sizeof(value),values[i] ? "%+d %s" : "%d %s",values[i],i ? "cm" : "deg");
-            text(.40f,y,.05f,value,selected ? cyan : milk);
+            text(.40f,y,.05f,value,selected ? cyan : milk,z-.01f);
             for (bool plus : {false,true})
             {
                 float x=plus ? SetupPointer::plusX : SetupPointer::minusX;
                 bool lit=hover(plus ? Action::More : Action::Less,i);
-                box({x,y,-1.48f},{.095f,.058f,.003f},lit ? gold : selected ? 0x226680 : 0x396274);
-                text(x,y,.052f,plus ? "+" : "-",lit ? 0x102f39 : milk);
+                box({x,y,z-.02f},{.095f,.058f,.003f},lit ? gold : selected ? 0x226680 : 0x396274);
+                text(x,y,.052f,plus ? "+" : "-",lit ? 0x102f39 : milk,z-.01f);
             }
         }
         const char* buttons[]={g.pitch.saveFailed ? "A  Retry" : "A  Save","B  Cancel","X  Reset"};
@@ -722,15 +727,15 @@ void Scene::cabinetView(const Drum& g, float aspect, float seconds)
         {
             float x=SetupPointer::actionX(i);
             bool lit=hover(SetupPointer::actions[i]);
-            box({x,SetupPointer::actionY,-1.49f},{.25f,.06f,.003f},lit ? gold : i ? 0x1f4855 : 0x16435b);
-            text(x,SetupPointer::actionY,.043f,buttons[i],lit ? 0x102f39 : milk);
+            float y=offset.y+SetupPointer::actionY;
+            box({x,y,z-.03f},{.25f,.06f,.003f},lit ? gold : i ? 0x1f4855 : 0x16435b);
+            text(x,y,.043f,buttons[i],lit ? 0x102f39 : milk,z-.01f);
         }
-        if (g.pitch.saveFailed) text(0,-.165f,.032f,"Save failed",vermilion);
         for (int h=0; h<2; ++h)
         {
             auto pointer=g.pointers[h];
             if (!pointer.visible) continue;
-            Point p=pointer.point;
+            Point p=pointer.point+offset;
             unsigned color=milk;
             cylinder(g.sticks[h].base,p,.0025f,color,8);
             cylinder(p,p+Point{0,0,.002f},.019f,color);

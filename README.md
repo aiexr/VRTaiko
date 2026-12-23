@@ -24,7 +24,7 @@ Tap the heart to save a song to **Favorites**. **Recent** shows the last songs y
 
 ![Song select with Rooftop on Normal](Quest/screenshots/song-select.png)
 
-You can also browse with the left thumbstick and select with **A**. Press **B** to go back or pause, **Y** to recenter and **X** for [drum setup](Quest/README.md#drum-setup).
+You can also browse with the left thumbstick and select with **A**. Press **B** to go back or pause, **Y** to recenter and **X** to [adjust drum position, player height and stick angle](Quest/README.md#drum-setup).
 
 Choose **Settings → Refresh rate** to set the headset display rate. **Auto** lets the headset decide.
 

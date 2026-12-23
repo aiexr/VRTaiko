@@ -255,10 +255,14 @@ the game's frame rate can be lower than the display rate.
 ## Drum setup
 
 Press **X** before starting a song. Aim either controller at **+** or **−**
-and squeeze its trigger. Stick angle ranges from −90° to +90°. Drum height
-and distance each range from −200 to +200 cm relative to the default position.
-Positive values raise the drum or move it farther away. Tap for 1° or 1 cm.
-Hold the trigger or thumbstick to move faster.
+and squeeze its trigger. **Player height** raises or lowers your view and hands
+together. **Drum height** moves only the drum. Increase **Drum distance** to
+move it farther away.
+
+Each position setting ranges from −200 to +200 cm. Stick angle ranges from
+−90° to +90°. Tap for 1 cm or 1°. Hold the trigger or thumbstick to move faster.
+
+![Drum setup with separate drum and player height controls](screenshots/pitch.png)
 
 **A** saves, **B** cancels and **X** resets the selected row. The two apps
 save settings separately. Setup blocks strikes and menu input while the song

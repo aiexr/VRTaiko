@@ -82,7 +82,9 @@ if [[ "$practice" == false ]]; then
     extra=(-p:AndroidUseAssemblyStore=false)
     if [[ "$mode" == --release ]]; then
         config=Release
-        extra=(-p:Optimize=false -p:DebugSymbols=false -p:DebugType=None -p:AndroidUseAssemblyStore=false)
+        # Regenerate the Java activity and its native callbacks together. An incremental
+        # release can keep the Java stubs but drop their exports from libxamarin-app.
+        extra=(--no-incremental -p:Optimize=false -p:DebugSymbols=false -p:DebugType=None -p:AndroidUseAssemblyStore=false)
     fi
     dotnet build "$host/OpenTaiko.Android.csproj" -c "$config" -r android-arm64 "${extra[@]}" \
         -p:Quest=true -p:UseVendoredFFmpeg=true -p:AndroidSdkDirectory="$sdk" \
@@ -103,6 +105,14 @@ if [[ "$practice" == false ]]; then
     grep -q "^package: name='dev.opentaiko.quest'" "$stage/badging"
     grep -q "^launchable-activity: .*label='VRTaiko'" "$stage/badging"
     if [[ "$mode" == --release ]]; then
+        activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$stage/badging")
+        unzip -p "$apk" lib/arm64-v8a/libxamarin-app.so > "$stage/libxamarin-app.so"
+        "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-nm -D --defined-only --just-symbol-name \
+            "$stage/libxamarin-app.so" > "$stage/exports"
+        if ! grep -Fxq "Java_${activity//./_}_n_1onCreate" "$stage/exports"; then
+            echo "Missing Android startup callback for $activity in the release APK" >&2
+            exit 1
+        fi
         if grep -qi 'CN=Android Debug' "$stage/certificate" || grep -q 'application-debuggable' "$stage/badging"; then
             echo "Refusing a debug certificate or debuggable manifest" >&2
             exit 1

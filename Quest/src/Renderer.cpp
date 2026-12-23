@@ -221,7 +221,9 @@ void Renderer::render(const Drum& game, const XrPosef& origin, const XrView* vie
         const auto& view = views[i];
         auto inv = inverse(rotation(view.pose.orientation));
         auto q = inv * rotation(origin.orientation);
-        auto delta = rotate(inv, relative(origin.position,view.pose.position));
+        // Keep tracking and recentering untouched. Raise both eyes with the hands.
+        auto offset = game.installation==InstallPhase::Off ? game.pitch.playerOffset() : Point{};
+        auto delta = rotate(inv, relative(origin.position,view.pose.position)) - rotate(q,offset);
         glUniform4f(orientation,q.x,q.y,q.z,q.w);
         glUniform3f(translation,delta.x,delta.y,delta.z);
         glUniform4f(tangents,std::tan(view.fov.angleLeft),std::tan(view.fov.angleDown),

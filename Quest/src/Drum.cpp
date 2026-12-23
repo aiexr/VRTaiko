@@ -144,7 +144,7 @@ void Drum::update(Input next, float dt)
     for (int h=0; h<2; ++h)
     {
         screenPointers[h] = menu && !pitch.editing && !openOrReset
-            ? CabinetPointer::aim(next.hands[h],pointerAspect) : CabinetPointer{};
+            ? CabinetPointer::aim(pitch.worldHand(next.hands[h]),pointerAspect) : CabinetPointer{};
         if (!syncControls && !ok && !back && move==None && !screenClick
             && next.trigger[h] && !input.trigger[h])
         {
