@@ -191,13 +191,14 @@ public sealed class QuestStartupTests : IDisposable {
 		startup.Resume();
 		try {
 			Assert.True(ready.Wait(Timeout));
+			Assert.False(startup.Join(TimeSpan.Zero));
 			Assert.Null(failure);
 			Assert.NotEqual(Environment.CurrentManagedThreadId, worker);
 			Assert.True(Directory.Exists(Songs));
 			Assert.Equal(0, resumes);
 		} finally {
 			startup.Resume();
-			startup.Join(Timeout);
+			Assert.True(startup.Join(Timeout));
 		}
 		Assert.Null(failure);
 		Assert.True(resumed);

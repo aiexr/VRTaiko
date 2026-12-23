@@ -48,6 +48,7 @@ public partial class MainActivity : Activity
 {
 #if QUEST
 	private QuestStartup? _questStartup;
+	private QuestSettings? _questSettings;
 #else
 	private SurfaceView? _surfaceView;
 	private TouchOverlayView? _overlay;
@@ -75,6 +76,7 @@ public partial class MainActivity : Activity
 	private readonly object _questPauseGate = new();
 	private volatile bool _questPausePending;
 	private const string FirstQuestFrame = "first successful managed presentation";
+	private const string QuestTitleFrame = "Matsuri title frame";
 	private string _lastQuestStage = "none";
 
 	private void CompleteQuestStage(string stage) {
@@ -87,8 +89,10 @@ public partial class MainActivity : Activity
 	// Only the initial frame and explicit pause frames use the fixed time step.
 	private void RenderQuestFixedStep() {
 		bool presented = RenderOneFrame(1.0 / 60.0);
-		if (_lastQuestStage != FirstQuestFrame) {
-			if (presented) CompleteQuestStage(FirstQuestFrame);
+		if (_lastQuestStage != FirstQuestFrame && _lastQuestStage != QuestTitleFrame) {
+			if (global::OpenTaiko.OpenTaiko.rCurrentStage?.eStageID == CStage.EStage.CRASH)
+				global::Android.Util.Log.Error("OpenTaiko", $"Quest startup rendered the system error screen. {QuestStageStatus}");
+			else if (presented) CompleteQuestStage(FirstQuestFrame);
 			else global::Android.Util.Log.Warn("OpenTaiko", $"Quest stopped before first successful managed presentation. {QuestStageStatus}");
 		}
 		_input?.ReleaseTouchKeys();
@@ -274,6 +278,10 @@ public partial class MainActivity : Activity
 		_glContext?.Dispose();
 #endif
 
+		// Quest also needs to handle Quit from the headset menu, which bypasses the exit stage.
+#if QUEST
+		if (_exitRequested) RunOnUiThread(FinishAndRemoveTask);
+#else
 		// The game asked to exit (exit stage): close the activity and end the process — mono's
 		// background threads would otherwise keep the "closed" app alive in a broken half-state.
 		// The short delay lets the finish/task-removal animation land before the process dies.
@@ -284,6 +292,7 @@ public partial class MainActivity : Activity
 					() => global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid()), 400);
 			});
 		}
+#endif
 	}
 
 #if QUEST
@@ -418,14 +427,22 @@ public partial class MainActivity : Activity
 #endif
 		EnsureRenderTarget(FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
 		_game.HostRenderTargetFbo = (uint)_fbo;
+#if QUEST
+		bool drawingTitle = _lastQuestStage == FirstQuestFrame &&
+			global::OpenTaiko.OpenTaiko.rCurrentStage?.customStageName == "_title";
+#endif
 		_game.RenderHostedFrame(delta);
 
 #if QUEST
 		if (!_running) return false;
+		if (global::OpenTaiko.OpenTaiko.rCurrentStage is { eStageID: CStage.EStage.Config } or { customStageName: "_title" })
+			_questSettings?.SaveChanges();
 		bool presented = _quest!.Present(_fboTex, (float)_fboW / _fboH, _input!);
 		if (!presented) {
 			_exitRequested = true;
 			_running = false;
+		} else if (drawingTitle && global::OpenTaiko.OpenTaiko.rCurrentStage?.customStageName == "_title") {
+			CompleteQuestStage(QuestTitleFrame);
 		}
 		// Quest callers record startup progress before releasing single-frame input.
 		return presented;
@@ -528,6 +545,8 @@ public partial class MainActivity : Activity
 		if (!_running) return;
 		_game.InitWithExternalContext(gl, FDK.GameWindowSize.Width, FDK.GameWindowSize.Height);
 		_questGameInitialized = true;
+		_questSettings = new QuestSettings(global::OpenTaiko.OpenTaiko.ConfigIni,
+			Path.Combine(global::OpenTaiko.OpenTaiko.strEXEFolder, "Config.ini"));
 		CompleteQuestStage("external game-context initialization");
 #else
 		_glContext = new AndroidGLContext();
@@ -685,10 +704,18 @@ public partial class MainActivity : Activity
 #if QUEST
 		_importStop.Cancel();
 		CConfigOptionBuilder.PickOsu = null;
-		_questStartup?.Join(TimeSpan.FromSeconds(5));
+		bool finished = IsFinishing && !IsChangingConfigurations;
+		bool stopped = _questStartup?.Join(TimeSpan.FromSeconds(5)) ?? true;
 #else
 		_renderThread?.Join(TimeSpan.FromSeconds(5));
 #endif
 		base.OnDestroy();
+#if QUEST
+		// OpenTaiko's Lua modules and GL resources live for one process. A headset
+		// quit can leave Mono cached even after ShutdownHosted tore down the game.
+		// Only end a finished task, and never interrupt the worker writing saves.
+		if (finished && stopped)
+			global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid());
+#endif
 	}
 }

@@ -1586,7 +1586,7 @@ internal class OpenTaiko : Game {
 		}
 #if !DEBUG
 		catch (Exception e) {
-			Trace.TraceInformation("Skin failed to initialize.");
+			Trace.TraceError($"Skin failed to initialize: {e}");
 			TriggerSystemError(CSystemError.Errno.ENO_SKINNOTFOUND, null, e is DirectoryNotFoundException ? e.Message + "\n" : null);
 			return;
 			//throw;
@@ -2131,7 +2131,7 @@ internal class OpenTaiko : Game {
 				AIBattleModMirror.Restore(ConfigIni);
 				CSongReplay.tRestoreVirtualMods();
 				// exporter config changes and --stage runs are never saved
-				if (VideoExporter.Active || StartStage.Length > 0) {
+				if (VideoExporter.Active || StartStage.Length > 0 || (OperatingSystem.IsAndroid() && SystemError?.GameCrashed == true)) {
 					Trace.TraceInformation("Not saved in this mode. ({0})", str);
 				} else {
 					ConfigIni.tExport(str);

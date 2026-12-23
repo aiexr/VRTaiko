@@ -43,8 +43,8 @@
 
   <PropertyGroup Condition="'$(Quest)' == 'true'">
     <ApplicationId>dev.opentaiko.quest</ApplicationId>
-    <ApplicationVersion>6</ApplicationVersion>
-    <ApplicationDisplayVersion>0.7.5</ApplicationDisplayVersion>
+    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationDisplayVersion>0.7.7</ApplicationDisplayVersion>
     <AndroidManifest>../Quest/HostedManifest.xml</AndroidManifest>
     <SupportedOSPlatformVersion>32</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
@@ -57,6 +57,7 @@
     <PackageReference Include="Silk.NET.Windowing.Sdl" Version="2.21.0" ExcludeAssets="all" GeneratePathProperty="true" />
     <Reference Include="Silk.NET.Windowing.Sdl" HintPath="$(PkgSilk_NET_Windowing_Sdl)/lib/net6.0/Silk.NET.Windowing.Sdl.dll" />
     <Compile Include="../Quest/QuestStartup.cs" />
+    <Compile Include="../Quest/QuestSettings.cs" />
     <Compile Include="../Quest/QuestInstallation.cs" />
     <Compile Include="../Quest/QuestAssets.cs" />
     <Compile Include="../Quest/QuestHost.cs" />

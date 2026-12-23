@@ -16,6 +16,18 @@ adb install -r Quest/build/OpenTaiko-VR.apk
 
 Open **Library → Unknown Sources → VRTaiko**. The separate [VRTaiko Metronome](Quest/README.md#standalone-drum-practice) app is for free drumming.
 
+## Update on Quest
+
+Save drum adjustments with **A**, quit VRTaiko and connect your Quest by USB. Install the new APK over the existing app with SideQuest or run this command from the APK’s folder. Substitute your APK’s filename if it differs.
+
+```sh
+adb install -r OpenTaiko-VR.apk
+```
+
+An in-place update keeps your songs, scores, favorites and settings. **Don’t uninstall or clear app data.**
+
+If Android reports a signature mismatch, use an APK signed with the same key as your installed version. Local debug builds and release builds normally use different keys.
+
 ## Play a song
 
 Choose **Play**, point either stick at a song and pull the trigger. Pick a difficulty below the cover, then choose **Play** or **Practice**. Express, Rooftop and Undertow each have Easy and Normal charts.

@@ -1107,7 +1107,19 @@ internal class CConfigIni : INotifyPropertyChanged {
 	}
 
 	public void tExport(string iniFileName) {
-		StreamWriter sw = new StreamWriter(iniFileName, false, Encoding.GetEncoding(OpenTaiko.sEncType));
+		if (OperatingSystem.IsAndroid()) SaveAtomically(iniFileName);
+		else WriteConfig(iniFileName);
+	}
+
+	// An interrupted Android update must leave the last complete settings intact.
+	internal void SaveAtomically(string iniFileName) {
+		string temp = iniFileName + ".tmp";
+		WriteConfig(temp);
+		File.Move(temp, iniFileName, overwrite: true);
+	}
+
+	private void WriteConfig(string iniFileName) {
+		using var sw = new StreamWriter(iniFileName, false, Encoding.GetEncoding(OpenTaiko.sEncType));
 		sw.WriteLine(";-------------------");
 
 		#region [ System ]
@@ -1972,8 +1984,6 @@ internal class CConfigIni : INotifyPropertyChanged {
 		sw.WriteLine();
 
 		#endregion
-
-		sw.Close();
 	}
 
 	public void LoadFromFile(string iniFileName) {

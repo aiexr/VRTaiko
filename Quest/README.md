@@ -27,10 +27,9 @@ adb install -r Quest/build/OpenTaiko-VR.apk
 
 The default arm64 build uses the local Android debug key. You can also install
 `Quest/build/OpenTaiko-VR.apk` through SideQuest. Open **VRTaiko** under
-**Unknown Sources**. For updates, back up `Android/data/dev.opentaiko.quest/files/`
-and use `adb install -r` with an APK signed by the same key. If Android reports a
-signature mismatch, rebuild with the original key. Uninstalling or clearing app
-data removes local scores and songs.
+**Unknown Sources**. For [updates](../README.md#update-on-quest), keep the same
+application ID and signing key. Run the install command above again, using
+`Quest/build/OpenTaiko-VR-release.apk` if you installed a release build.
 
 The build checks each arm64 library for 16 KB alignment. Running the game
 on a headset with 16 KB pages still needs verification.
@@ -140,8 +139,9 @@ confirm visible rendering or responsive controls.
 - [ ] **Standby and resume:** Leave the menu open, put the headset into standby,
   then wake it and return to the host. Check that the display updates, Y
   recenters the cabinet and the menu controls still respond.
-- [ ] **Reopen:** Quit the host, open it again and repeat the menu checks.
-  Record whether the result differs from the initial launch or resume.
+- [ ] **Reopen:** Quit from the Quest menu, then reopen the game without
+  force-stopping it. Check for a new process and `Matsuri title frame` in
+  the OpenTaiko logcat output. Repeat the menu checks.
 
 For each failure, record the checklist step, last completed startup stage
 (if reported), what appeared in the headset, which inputs responded and the

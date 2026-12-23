@@ -22,7 +22,7 @@ internal sealed class QuestStartup(ThreadStart renderMain, Action resumeRenderin
 		_thread.Start();
 	}
 
-	public void Join(TimeSpan timeout) => _thread?.Join(timeout);
+	public bool Join(TimeSpan timeout) => _thread?.Join(timeout) ?? true;
 
 	// Never construct a game against a partially prepared data root.
 	public static void PrepareData(string root, string stamp, Func<string> readIndex, Action<string> extract, CancellationToken stop = default) {

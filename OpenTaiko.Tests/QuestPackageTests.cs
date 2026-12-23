@@ -19,17 +19,55 @@ public sealed class QuestPackageTests : IClassFixture<OpenTaikoTests.TjaFixture>
 		}
 	}
 
+	[Fact]
+	public void MenuChangesPersistWithoutShutdownAndFailedWriteKeepsLastSettings() {
+		Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+		string root = Directory.CreateTempSubdirectory("quest-settings-").FullName;
+		try {
+			string path = Path.Combine(root, "Config.ini");
+			var config = new CConfigIni();
+			var menu = new QuestSettings(config, path);
+			menu.SaveChanges();
+			Assert.False(File.Exists(path));
+			config.ArcadeMode = false;
+			config.HorizontalTrack = true;
+			config.HitAhead = true;
+			config.MasterLevel = 32;
+			config.SoundEffectLevel = 75;
+			config.SongPlaybackLevel = 69;
+			config.nGlobalOffsetMs = -41;
+			menu.SaveChanges();
+			var loaded = new CConfigIni(path);
+			Assert.False(loaded.ArcadeMode);
+			Assert.True(loaded.HorizontalTrack && loaded.HitAhead);
+			Assert.Equal((32, 75, 69, -41), (loaded.MasterLevel, loaded.SoundEffectLevel, loaded.SongPlaybackLevel, loaded.nGlobalOffsetMs));
+			Directory.CreateDirectory(path + ".tmp");
+			config.MasterLevel = 27;
+			menu.SaveChanges();
+			Assert.Equal(32, new CConfigIni(path).MasterLevel);
+		} finally {
+			Directory.Delete(root, recursive: true);
+		}
+	}
+
 	[PackageFact(upgrade: true)]
 	public void UpgradeOnlyRefreshesUneditedFactoryMenus() {
 		using var old = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_PREVIOUS_APK")!);
 		using var apk = ZipFile.OpenRead(Environment.GetEnvironmentVariable("QUEST_APK")!);
 		string root = Directory.CreateTempSubdirectory("quest-update-").FullName;
 		try {
+			string[] playerFiles = ["Config.ini", "NoteSpeeds.json", "Favorite.json", "RecentlyPlayedSongs.json", "Saves.db3"];
+			foreach (string file in playerFiles) File.WriteAllText(Path.Combine(root, file), "player data");
+			using var indexReader = new StreamReader(apk.GetEntry("assets/assets_index.txt")!.Open());
+			string index = indexReader.ReadToEnd();
+			QuestAssets.Extract(root, index.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+				name => apk.GetEntry("assets/" + name)!.Open());
+			foreach (string file in playerFiles) Assert.Equal("player data", File.ReadAllText(Path.Combine(root, file)));
 			foreach (var module in new[] { "Stages/_title", "Stages/songs", "ROActivities/config_ui" }) {
 				var path = $"System/Matsuri/Modules/{module}/Script.lua";
 				var file = Path.Combine(root, path);
 				Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-				old.GetEntry("assets/" + path)!.ExtractToFile(file);
+				old.GetEntry("assets/" + path)!.ExtractToFile(file, overwrite: true);
 				var original = File.ReadAllText(file);
 				void Upgrade() => QuestAssets.Extract(root, [path], name => apk.GetEntry("assets/" + name)!.Open());
 				Upgrade();
