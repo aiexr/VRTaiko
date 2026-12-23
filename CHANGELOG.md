@@ -1,6 +1,11 @@
 # VRTaiko releases
 
-## [0.7.10](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.10)
+## [0.7.11](https://github.com/aiexr/VRTaiko/releases/tag/v0.7.11)
+
+- Song select shows your best score for each difficulty. Choose **Scores** to review recent plays.
+- Results stay open until you press **A** or **B**.
+
+## [0.7.10](https://github.com/aiexr/VRTaiko/tree/v0.7.10)
 
 - Search folders, Favorites and Recent by title, artist or difficulty. Type Japanese names in romaji with the cabinet keyboard.
 

@@ -253,6 +253,7 @@ internal class CStageResult : CStage {
 		Trace.TraceInformation("結果ステージを活性化します。");
 		Trace.Indent();
 		bAddedToRecentlyPlayedSongs = false;
+		OpenTaiko.ModalManager.AllModalsDone = false;
 		this.modalDuck = this.modalDuckFrom = this.modalDuckTo = 100;
 		try {
 			/*

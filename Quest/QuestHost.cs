@@ -100,10 +100,12 @@ internal sealed class QuestHost : IDisposable {
 		LuaInputFunc.PointerEnabled = false;
 		LuaInputFunc.PointerClick = (int)(pulses >> 32);
 		pulses &= uint.MaxValue;
+		// Drum contacts can keep arriving after the final note. Only A/B advance results.
+		bool results = global::OpenTaiko.OpenTaiko.rCurrentStage == global::OpenTaiko.OpenTaiko.stageResults;
 		// Both drumsticks and two menu actions can all land in one frame.
 		for (; pulses != 0; pulses >>= 8) {
 			long usage = pulses & 0xff;
-			if (usage != 0) keyboard.TouchKeyDown(usage);
+			if (usage != 0 && (!results || usage is 40 or 41)) keyboard.TouchKeyDown(usage);
 		}
 		return true;
 	}

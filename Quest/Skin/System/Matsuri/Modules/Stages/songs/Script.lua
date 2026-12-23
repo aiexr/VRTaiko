@@ -1,4 +1,5 @@
 local ui = require("harbor")
+local scores = require("localscores")
 local names = {"Easy", "Normal", "Hard", "Extreme", "Extra"}
 local list, node, difficulty, errorText
 local levels = {}
@@ -323,6 +324,7 @@ end
 
 function activate()
     ui.load()
+    for _,entry in ipairs(levels) do entry.best = nil end
     mode, row, delay = "songs", 1, .24
     if IsSongsEnumDone() then
         if not list then refresh()
@@ -450,7 +452,7 @@ local function pick(x,y)
         if node.IsFolder then
             if math.abs(y-625)<=45 then row = 1; return true end
         elseif #levels > 0 then
-            if math.abs(y-625)<=45 then row = x<940 and 3 or 4; return true end
+            if math.abs(y-625)<=45 then row = x<837 and 3 or x<1037 and 4 or 6; return true end
             if x>=1104 and y>=119 and y<218 then row = 5; return true end
             if #levels>5 and math.abs(y-257)<26 and x>1030 then
                 local page=(math.floor((difficulty-1)/5)+(x<1113 and -1 or 1))%math.ceil(#levels/5)
@@ -467,6 +469,10 @@ function update()
     local pixel = INPUT:CabinetClick()-1
     local x,y
     if pixel >= 0 then x,y = pixel%1280,math.floor(pixel/1280) end
+    if mode == "scores" then
+        if scores.update(x,y) then mode = "songs" end
+        return
+    end
     if mode == "practice" then return practiceOptions(x,y) end
     if mode == "search" then return editSearch(x,y) end
     if ui.cancel() then
@@ -509,8 +515,8 @@ function update()
         if dx < 0 then row = 1
         elseif dy ~= 0 then row = dy > 0 and 2 or 0 end
     elseif dy < 0 then row = 2
-    elseif dx < 0 then row = row == 4 and 3 or 1
-    elseif dx > 0 then row = 4 end
+    elseif dx < 0 then row = row == 6 and 4 or row == 4 and 3 or 1
+    elseif dx > 0 then row = row == 3 and 4 or 6 end
     if node and confirm then
         if node.IsFolder and list:OpenFolder() then
             restoreFolder(folderKey(node))
@@ -520,6 +526,11 @@ function update()
             errorText = "Chart unavailable"
         elseif row == 5 then
             toggleFavorite()
+        elseif row == 6 then
+            closePreview()
+            mode = "scores"
+            scores.open(levels[difficulty])
+            return
         elseif levels[difficulty].source.IsLocked then
             errorText = "Locked"
         elseif row < 3 then
@@ -568,7 +579,7 @@ end
 
 local function action(x,width,label,active)
     ui.sprite(active and "Focus" or "Row",x,625,width,86)
-    ui.text(label,x,632,30,ui.white,width-30)
+    ui.text(label,x,632,26,ui.white,width+24)
 end
 
 local function drawList()
@@ -662,17 +673,24 @@ local function drawDetails()
                 ui.sprite("Row",937,y,510,48)
                 rect(686,y,8,48,color)
             end
-            ui.text(entry.label,709,y+5,25,selected and ui.ink or ui.white,332,"left")
+            if entry.best == nil then
+                local best = entry.source:GetChart(entry.id):GetPlayerBestScore(0)
+                entry.best = best.HasBeenPlayed and best.HighScore or false
+            end
+            ui.text(entry.label,687,y+5,25,selected and ui.ink or ui.white,entry.best and 178 or 340,"left")
+            if entry.best then ui.text(entry.best,1061,y+5,22,selected and ui.ink or ui.white,163,"right") end
             ui.text("Lv. "..entry.level,1168,y+5,24,selected and ui.ink or color,110,"right")
         end
-        action(808,248,"Play",row==3)
-        action(1067,248,"Practice",row==4)
+        action(757,150,"Play",row==3)
+        action(937,192,"Practice",row==4)
+        action(1117,150,"Scores",row==6)
     end
     if errorText then ui.text(errorText,935,571,21,ui.gold,495) end
 end
 
 function draw()
     ui.backdrop()
+    if mode == "scores" then return scores.draw(node.SongTitle,levels[difficulty]) end
     if mode == "practice" then return drawPractice() end
     if mode == "search" then return keyboard.draw() end
     ui.sprite("Panel",640,360,1176,692)

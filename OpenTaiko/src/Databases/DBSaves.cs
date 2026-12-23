@@ -495,16 +495,27 @@ internal class DBSaves {
 			currentPlay.HighScoreBoomCount = chartScore.nMine;
 		}
 
+		// Capture this attempt before the best-play merge replaces its counts.
+		LocalRun? run = null;
+		if (player == 0 && OpenTaiko.stageGameScreen.NoteSpeedPercent is int speed) {
+			var config = OpenTaiko.ConfigIni;
+			string view = config.ArcadeMode ? "Arcade" : config.HorizontalTrack ? "Right to left" : "Toward you";
+			run = new(currentPlay.HighScore, currentPlay.HighScoreGoodCount, currentPlay.HighScoreOkCount,
+				currentPlay.HighScoreBadCount, currentPlay.HighScoreMaxCombo, currentPlay.HighScoreRollCount,
+				clearStatus, view, speed);
+		}
+
 		// 2nd step: Overwrite the instance with best play results if exists
 		{
 			SqliteCommand cmd = connection.CreateCommand();
 			cmd.CommandText =
 				@$"
-                        SELECT * FROM best_plays WHERE ChartUniqueId='{currentPlay.ChartUniqueId}' AND PlayMods={currentPlay.PlayMods} and ChartDifficulty={currentPlay.ChartDifficulty} AND SaveId={saveData.SaveId};
+                        SELECT * FROM best_plays WHERE ChartUniqueId='{currentPlay.ChartUniqueId.EscapeSingleQuotes()}' AND PlayMods={currentPlay.PlayMods} and ChartDifficulty={currentPlay.ChartDifficulty} AND SaveId={saveData.SaveId};
                     ";
 			SqliteDataReader reader = cmd.ExecuteReader();
 			while (reader.Read()) {
 				// Overwrite multiple variables at once if the highscore is replaced
+				currentPlay.PlayCount += (Int64)reader["PlayCount"];
 				Int64 _highscore = (Int64)reader["HighScore"];
 				if (_highscore > currentPlay.HighScore) {
 					currentPlay.HighScore = _highscore;
@@ -629,7 +640,14 @@ internal class DBSaves {
                             DanExam6=EXCLUDED.DanExam6,
                             DanExam7=EXCLUDED.DanExam7
                 ";
-			cmd.ExecuteNonQuery();
+			if (run == null) cmd.ExecuteNonQuery();
+			else {
+				cmd.CommandText += " RETURNING PlayId";
+				long playId = (long)cmd.ExecuteScalar()!;
+				// A history write must never prevent saving the best or showing results.
+				try { LocalScores.Record(connection, playId, run); }
+				catch (SqliteException e) { Trace.TraceError(e.ToString()); }
+			}
 		}
 
 		return true;

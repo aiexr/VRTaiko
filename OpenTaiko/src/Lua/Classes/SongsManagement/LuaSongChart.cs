@@ -25,6 +25,12 @@
 
 		#region [Player scores]
 
+		public LocalScores? GetLocalScores(int save) {
+			if (save < 0 || save >= OpenTaiko.MAX_PLAYERS || string.IsNullOrEmpty(Parent?.UniqueId)) return null;
+			var db = DBSaves.GetSavesDBConnection();
+			return db == null ? null : LocalScores.Read(db, DBSaves.GetPlayerSaveId(save), Parent.UniqueId, (int)Difficulty);
+		}
+
 		public LuaBestScoreInfo? GetPlayerBestScore(int save) {
 			return new LuaBestScoreInfo(this, save);
 		}

@@ -3959,8 +3959,10 @@ internal abstract partial class CStagePlayScreenCommon : CStage {
 		}
 	}
 
+	internal int? NoteSpeedPercent => actPauseMenu.ScrollPercent;
+
 	private double GetScrollRate(int iPlayer)
-		=> iPlayer == 0 && this.actPauseMenu.ScrollPercent is int percent
+		=> iPlayer == 0 && NoteSpeedPercent is int percent
 			? percent / 100.0
 			: (this.actScrollSpeed.dbConfigScrollSpeed[iPlayer] + 1.0) / 10.0;
 

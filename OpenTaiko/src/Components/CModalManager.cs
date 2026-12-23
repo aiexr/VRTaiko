@@ -73,7 +73,8 @@ internal class CModalManager {
 		if (rModalQueue.tAreBothQueuesEmpty()) return true; // Nothing queued — exit results
 
 		if (Script == null || Script.IsCrashed) {
-			SkipModals();
+			// The caller exits immediately. Only Draw needs to signal a later exit.
+			rModalQueue.tClear();
 			return true;
 		}
 
