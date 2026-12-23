@@ -38,3 +38,7 @@ For osu!taiko, choose **Import .osz** or **Import osu! folder** in **Settings**.
 After a USB transfer, choose **Settings → Reload songs**.
 
 [MIT license](LICENSE) · [Credits and third-party licenses](THIRD_PARTY_NOTICES.md)
+
+## LLM disclosure
+
+6.3 Astra was used to generate code for VRTaiko.
